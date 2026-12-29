@@ -4,15 +4,15 @@
 TBD - created by archiving change free-camera-feature. Update Purpose after archive.
 ## Requirements
 ### Requirement: Free Camera Feature Lifecycle & Metadata
-The system SHALL register a dedicated `FreeCameraFeature` under `mindustrytool.features.freecamera` extending `Feature`. The feature SHALL have metadata ID `"free-camera"`, icon `FileIcon.of("camera.png")`, order 6, `enabledByDefault(true)`, and `quickAccessByDefault(true)`.
+The system SHALL register a dedicated `FreeCameraFeature` under `mindustrytool.features.freecamera` extending `Feature`. The feature SHALL have metadata ID `"free-camera"`, icon `FileIcon.of("camera.png")`, order 6, `enabledByDefault(true)`, and `quickAccessByDefault(false)`.
 
 #### Scenario: Feature registered and enabled by default
 - **WHEN** the mod is loaded on a clean installation
 - **THEN** `FreeCameraFeature` is registered in `FeatureManager` and `isEnabled()` returns `true`
 
-#### Scenario: Present on QuickAccess HUD by default
+#### Scenario: Hidden from QuickAccess HUD by default
 - **WHEN** the player enters gameplay with default settings
-- **THEN** the Free Camera icon button appears on the QuickAccess HUD bar in the active state
+- **THEN** no Free Camera icon button appears on the QuickAccess HUD bar until the user pins it in Quick Access settings
 
 ### Requirement: QuickAccess HUD Interaction
 The `FreeCameraFeature` SHALL handle QuickAccess HUD interactions such that clicking or tapping the icon toggles the feature's enabled state, and long-pressing the icon instantly snaps the camera position onto the player unit.

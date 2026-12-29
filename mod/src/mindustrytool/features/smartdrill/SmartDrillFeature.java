@@ -39,6 +39,8 @@ import java.util.HashMap;
 
 public class SmartDrillFeature extends Feature {
 
+    private static final int MAX_BEAM_DRILL_SEARCH = 64;
+
     public enum Direction {
         RIGHT(1, 0, 0),
         UP(0, 1, 1),
@@ -96,9 +98,11 @@ public class SmartDrillFeature extends Feature {
                 .id("smart-drill")
                 .icon(FileIcon.of("pickaxe.png"))
                 .order(11)
-                .quickAccess(true)
+                .quickAccess(false)
                 .enabledByDefault(false)
                 .development(false)
+                .credit("Auto Drill", "Pointifix", "https://github.com/Pointifix/AutoDrill",
+                        "feature.smart-drill.credit")
                 .build());
 
         this.config = configGroup();
@@ -426,7 +430,8 @@ public class SmartDrillFeature extends Feature {
             }
             hasDrill.put(key, true);
 
-            for (int i = 1; i < drill.range; i++) {
+            int rangeLimit = drill.range < MAX_BEAM_DRILL_SEARCH ? drill.range : MAX_BEAM_DRILL_SEARCH;
+            for (int i = 1; i < rangeLimit; i++) {
                 int reach = half + 1;
                 int x = gridx + opposite.mul(i).x + half;
                 int y = gridy + opposite.mul(i).y + half;

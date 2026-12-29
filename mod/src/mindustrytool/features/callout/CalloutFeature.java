@@ -30,7 +30,7 @@ public class CalloutFeature extends Feature {
                 .icon(FileIcon.of("message-circle.png", Icon.chat))
                 .order(6)
                 .enabledByDefault(true)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         config = configGroup();

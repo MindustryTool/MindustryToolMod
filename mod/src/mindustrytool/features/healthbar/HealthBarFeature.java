@@ -10,8 +10,14 @@ import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.TextureRegion;
 import arc.input.KeyCode;
 import arc.math.geom.Rect;
+import arc.struct.ObjectMap;
+import arc.struct.ObjectMap.Entry;
+import arc.struct.ObjectSet;
 import arc.util.Align;
 import arc.util.Nullable;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import mindustry.Vars;
 import mindustry.game.EventType.Trigger;
 import mindustry.game.Team;
@@ -19,6 +25,7 @@ import mindustry.gen.Building;
 import mindustry.gen.Groups;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
+import mindustry.type.UnitType;
 import mindustry.ui.Fonts;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
@@ -27,6 +34,7 @@ import mindustrytool.features.settings.ModSettings;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
 import solim.reactive.Effect;
+import solim.reactive.Signal;
 import solim.overlay.SolimDialog;
 
 public class HealthBarFeature extends Feature {
@@ -40,6 +48,7 @@ public class HealthBarFeature extends Feature {
     public final ConfigValue<Float> opacityConfig;
     public final ConfigValue<Float> scaleConfig;
     public final ConfigValue<Float> widthConfig;
+    public final ConfigValue<Set<String>> hiddenUnitTypesConfig;
 
     private final Cons<Unit> unitDrawer = this::drawCheck;
     private final Cons<Building> buildingDrawer = this::drawBuildingCheck;
@@ -66,6 +75,8 @@ public class HealthBarFeature extends Feature {
     private float cachedOpacity = 1f;
     private float cachedScale = 1f;
     private float cachedWidth = 1f;
+    private final ObjectSet<String> hiddenUnitTypeNames = new ObjectSet<>();
+    private final ObjectMap<String, Signal<Boolean>> unitTypeSignals = new ObjectMap<>();
 
     private boolean frameShowFriendlyUnits;
     private boolean frameShowEnemyUnits;
@@ -96,12 +107,14 @@ public class HealthBarFeature extends Feature {
         opacityConfig = config.floatValue("opacity", 1f);
         scaleConfig = config.floatValue("scale", 1f);
         widthConfig = config.floatValue("width", 1f);
+        hiddenUnitTypesConfig = config.setValue("hidden-unit-types", String.class, Collections.emptySet());
 
         Effect.of(showFriendlyUnitsConfig.signal(), v -> cachedShowFriendlyUnits = v != null ? v : true);
         Effect.of(showEnemyUnitsConfig.signal(), v -> cachedShowEnemyUnits = v != null ? v : true);
         Effect.of(showFriendlyBlocksConfig.signal(), v -> cachedShowFriendlyBlocks = v != null ? v : false);
         Effect.of(showEnemyBlocksConfig.signal(), v -> cachedShowEnemyBlocks = v != null ? v : false);
         Effect.of(zoomThresholdConfig.signal(), v -> cachedZoomThreshold = v != null ? v : 0.5f);
+        Effect.of(hiddenUnitTypesConfig.signal(), v -> syncHiddenUnitTypes());
         Effect.of(opacityConfig.signal(), v -> cachedOpacity = v != null ? v : 1f);
         Effect.of(scaleConfig.signal(), v -> cachedScale = v != null ? v : 1f);
         Effect.of(widthConfig.signal(), v -> cachedWidth = v != null ? v : 1f);
@@ -131,6 +144,52 @@ public class HealthBarFeature extends Feature {
         cachedScale = sc != null ? sc : 1f;
         Float w = widthConfig.get();
         cachedWidth = w != null ? w : 1f;
+        syncHiddenUnitTypes();
+    }
+
+    private void syncHiddenUnitTypes() {
+        Set<String> stored = hiddenUnitTypesConfig.get();
+        hiddenUnitTypeNames.clear();
+        if (stored != null) {
+            for (String name : stored) {
+                hiddenUnitTypeNames.add(name);
+            }
+        }
+    }
+
+    public Signal<Boolean> getUnitTypeSignal(UnitType type) {
+        Signal<Boolean> signal = unitTypeSignals.get(type.name);
+        if (signal == null) {
+            signal = Signal.of(!hiddenUnitTypeNames.contains(type.name));
+            Effect.of(signal, visible -> setHiddenUnitTypeName(type.name, visible));
+            unitTypeSignals.put(type.name, signal);
+        }
+        return signal;
+    }
+
+    public boolean isUnitTypeVisible(UnitType type) {
+        return !hiddenUnitTypeNames.contains(type.name);
+    }
+
+    public void setUnitTypeVisible(UnitType type, boolean visible) {
+        getUnitTypeSignal(type).set(visible);
+    }
+
+    public void setAllUnitTypesVisible(boolean visible) {
+        for (UnitType type : Vars.content.units()) {
+            setUnitTypeVisible(type, visible);
+        }
+    }
+
+    private void setHiddenUnitTypeName(String name, boolean visible) {
+        Set<String> current = hiddenUnitTypesConfig.get();
+        Set<String> updated = current != null ? new HashSet<>(current) : new HashSet<>();
+        if (visible) {
+            updated.remove(name);
+        } else {
+            updated.add(name);
+        }
+        hiddenUnitTypesConfig.set(updated);
     }
 
     public void resetToDefaults() {
@@ -142,6 +201,11 @@ public class HealthBarFeature extends Feature {
         opacityConfig.reset();
         scaleConfig.reset();
         widthConfig.reset();
+        hiddenUnitTypesConfig.reset();
+
+        for (Entry<String, Signal<Boolean>> entry : unitTypeSignals.entries()) {
+            entry.value.set(true);
+        }
 
         syncConfigCache();
     }
@@ -216,7 +280,7 @@ public class HealthBarFeature extends Feature {
         }
 
         boolean show = isFriendly(unit.team) ? frameShowFriendlyUnits : frameShowEnemyUnits;
-        if (!show) {
+        if (!show || hiddenUnitTypeNames.contains(unit.type.name)) {
             return;
         }
 

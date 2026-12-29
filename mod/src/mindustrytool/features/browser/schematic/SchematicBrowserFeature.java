@@ -27,6 +27,8 @@ public class SchematicBrowserFeature extends Feature {
                 .order(30)
                 .enabledByDefault(true)
                 .quickAccess(false)
+                .credit("Design-it", "MindustryDesignIt", "https://github.com/MindustryDesignIt/design-it",
+                        "feature.schematic-browser.credit")
                 .build());
 
         bindDialog("schematicbrowser", KeyCode.unset, this::showDialog);

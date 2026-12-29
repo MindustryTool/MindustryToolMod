@@ -32,7 +32,7 @@ public class MapRulesFeature extends Feature {
                 .icon(Icon.map)
                 .order(6)
                 .enabledByDefault(false)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         config = configGroup();

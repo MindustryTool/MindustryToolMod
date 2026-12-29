@@ -2,6 +2,11 @@ package mindustrytool;
 
 import arc.Core;
 import arc.Events;
+import arc.scene.ui.layout.Cell;
+import arc.scene.ui.layout.Scl;
+import arc.scene.ui.layout.Table;
+import arc.struct.Seq;
+import arc.util.Reflect;
 import mindustry.Vars;
 import mindustry.editor.MapResizeDialog;
 import mindustry.game.EventType.ClientLoadEvent;
@@ -62,6 +67,9 @@ import solim.reactive.Signals;
 
 public class Main extends Mod {
     public static LoadedMod self;
+
+    private static final String PAUSE_MENU_BUTTON_NAME = "mindustrytool-pause-button";
+
     private FeatureSettingDialog featureSettingDialog;
 
     public Main() {
@@ -134,6 +142,7 @@ public class Main extends Mod {
 
         Events.on(ClientLoadEvent.class, event -> {
             registerMindustryToolButton();
+            registerPauseMenuButton();
 
             Github.prefetchAll();
             UpdateService.getInstance().checkForUpdate(() -> {
@@ -156,15 +165,71 @@ public class Main extends Mod {
     private void registerMindustryToolButton() {
         Core.app.post(() -> {
             try {
-                Vars.ui.menufrag.addButton("Mindustry Tool", FileIcon.of("mindustrytool.png"), () -> {
-                    if (featureSettingDialog == null) {
-                        featureSettingDialog = new FeatureSettingDialog();
-                    }
-                    featureSettingDialog.show();
-                });
+                Vars.ui.menufrag.addButton(Core.bundle.get("menu.mindustry-tool"), FileIcon.of("mindustrytool.png"),
+                        this::showFeatureSettings);
             } catch (Exception err) {
                 Vars.ui.showException(err);
             }
         });
+    }
+
+    private void registerPauseMenuButton() {
+        if (Vars.ui.paused == null) {
+            return;
+        }
+
+        Vars.ui.paused.shown(this::ensurePauseMenuButton);
+    }
+
+    private void ensurePauseMenuButton() {
+        if (Vars.ui.paused == null || Vars.ui.paused.cont == null) {
+            return;
+        }
+
+        Table root = Vars.ui.paused.cont;
+        if (root.find(PAUSE_MENU_BUTTON_NAME) != null) {
+            return;
+        }
+
+        // Arc's Table.getCells() is declared as Seq<Cell>, with a raw Cell argument
+        // that cannot be recovered from that API.
+        @SuppressWarnings("rawtypes")
+        Seq<Cell> cells = root.getCells();
+        if (cells.isEmpty()) {
+            return;
+        }
+
+        boolean hasColspan2 = cells.size >= 2
+                && Reflect.<Integer>get(cells.get(cells.size - 2), "colspan") == 2;
+        float buttonWidth = Math.min(Core.graphics.getWidth() / Scl.scl() * 0.9f, 450f);
+        String label = Core.bundle.get("menu.mindustry-tool");
+
+        Cell<?> addedCell;
+        root.row();
+        if (Vars.mobile) {
+            addedCell = root.buttonRow(label, FileIcon.of("mindustrytool.png"), this::showFeatureSettings);
+        } else if (hasColspan2) {
+            addedCell = root.button(label, FileIcon.of("mindustrytool.png"), this::showFeatureSettings)
+                    .colspan(2)
+                    .width(buttonWidth);
+        } else {
+            addedCell = root.button(label, FileIcon.of("mindustrytool.png"), this::showFeatureSettings);
+        }
+        root.row();
+
+        if (addedCell != null && addedCell.get() != null) {
+            addedCell.get().name = PAUSE_MENU_BUTTON_NAME;
+        }
+
+        if (cells.size >= 2) {
+            cells.swap(cells.size - 1, cells.size - 2);
+        }
+    }
+
+    private void showFeatureSettings() {
+        if (featureSettingDialog == null) {
+            featureSettingDialog = new FeatureSettingDialog();
+        }
+        featureSettingDialog.show();
     }
 }

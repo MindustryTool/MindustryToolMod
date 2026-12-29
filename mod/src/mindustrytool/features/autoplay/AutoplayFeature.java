@@ -4,6 +4,7 @@ import arc.Core;
 import arc.Events;
 import arc.func.Prov;
 import arc.graphics.g2d.Draw;
+import arc.graphics.g2d.Lines;
 import arc.input.KeyCode;
 import arc.math.geom.Vec2;
 import arc.scene.Element;
@@ -16,7 +17,6 @@ import mindustry.Vars;
 import mindustry.game.EventType.Trigger;
 import mindustry.gen.Icon;
 import mindustry.gen.Unit;
-import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
 import mindustry.ui.Fonts;
@@ -66,6 +66,8 @@ public class AutoplayFeature extends Feature {
     public static final String DISPLAY_HUD = "hud";
     public static final String DISPLAY_POPUP = "popup";
 
+    private static final int MAX_DASH_LINE_DIVISIONS = 512;
+
     public final ConfigGroup config;
     public final ConfigValue<Boolean> followUnit;
     public final ConfigValue<Seq<String>> taskOrder;
@@ -98,7 +100,7 @@ public class AutoplayFeature extends Feature {
                 .id("autoplay")
                 .icon(FileIcon.of("autoplay.png"))
                 .enabledByDefault(false)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         ConfigGroup config = configGroup();
@@ -502,9 +504,20 @@ public class AutoplayFeature extends Feature {
         Vec2 targetPos = currentTask.getTargetPos();
         if (targetPos != null) {
             Draw.z(Layer.overlayUI);
-            Drawf.dashLine(Pal.accent, unit.x, unit.y, targetPos.x, targetPos.y);
+            drawBoundedTargetLine(unit.x, unit.y, targetPos.x, targetPos.y);
             Draw.reset();
         }
+    }
+
+    private void drawBoundedTargetLine(float x, float y, float x2, float y2) {
+        float raw = Math.max(Math.abs(x - x2), Math.abs(y - y2)) / Vars.tilesize * 2f;
+        int divisions = raw > MAX_DASH_LINE_DIVISIONS ? MAX_DASH_LINE_DIVISIONS : (int) raw;
+        Lines.stroke(3f);
+        Draw.color(Pal.gray, Pal.accent.a);
+        Lines.dashLine(x, y, x2, y2, divisions);
+        Lines.stroke(1f, Pal.accent);
+        Lines.dashLine(x, y, x2, y2, divisions);
+        Draw.reset();
     }
 
     @Override

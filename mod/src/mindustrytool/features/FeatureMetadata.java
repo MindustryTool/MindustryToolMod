@@ -3,6 +3,9 @@ package mindustrytool.features;
 import arc.input.KeyBind;
 import arc.scene.style.Drawable;
 import arc.util.Nullable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import lombok.Getter;
 
@@ -16,6 +19,7 @@ public class FeatureMetadata {
     private final boolean development;
     private final boolean displayGroup;
     private final Optional<KeyBind> keybind;
+    private final List<FeatureCredit> credits;
 
     private FeatureMetadata(
             String id,
@@ -25,7 +29,8 @@ public class FeatureMetadata {
             boolean quickAccessByDefault,
             boolean development,
             boolean displayGroup,
-            @Nullable KeyBind keybind) {
+            @Nullable KeyBind keybind,
+            List<FeatureCredit> credits) {
         this.id = id;
         this.icon = icon;
         this.order = order;
@@ -34,6 +39,7 @@ public class FeatureMetadata {
         this.development = development;
         this.displayGroup = displayGroup;
         this.keybind = Optional.ofNullable(keybind);
+        this.credits = Collections.unmodifiableList(new ArrayList<>(credits));
     }
 
     public boolean isQuickAccess() {
@@ -60,6 +66,7 @@ public class FeatureMetadata {
         private boolean development = false;
         private boolean displayGroup = false;
         private @Nullable KeyBind keybind = null;
+        private final List<FeatureCredit> credits = new ArrayList<>();
 
         public Builder id(String id) {
             this.id = id;
@@ -105,6 +112,11 @@ public class FeatureMetadata {
             return this;
         }
 
+        public Builder credit(String project, String author, String url, String descriptionKey) {
+            this.credits.add(new FeatureCredit(project, author, url, descriptionKey));
+            return this;
+        }
+
         public FeatureMetadata build() {
             if (id == null)
                 throw new IllegalStateException("ID is required");
@@ -114,7 +126,7 @@ public class FeatureMetadata {
             }
 
             return new FeatureMetadata(id, icon, order, enabledByDefault, quickAccessByDefault, development, displayGroup,
-                    keybind);
+                    keybind, credits);
         }
     }
 }

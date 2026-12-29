@@ -208,6 +208,31 @@ public class QuickAccessFeature extends Feature {
         }
     }
 
+    public void showAllFeatures() {
+        Set<String> shown = new HashSet<>();
+        for (Feature f : quickAccessFeatures()) {
+            shown.add(f.getMetadata().getId());
+        }
+        shownFeaturesConfig.set(shown);
+        hiddenFeaturesConfig.set(Collections.emptySet());
+    }
+
+    public void hideAllFeatures() {
+        Set<String> hidden = new HashSet<>();
+        for (Feature f : quickAccessFeatures()) {
+            if (isFeatureVisible(f.getMetadata().getId())) {
+                hidden.add(f.getMetadata().getId());
+            }
+        }
+        hiddenFeaturesConfig.set(hidden);
+        shownFeaturesConfig.set(Collections.emptySet());
+    }
+
+    public void resetVisibility() {
+        hiddenFeaturesConfig.set(Collections.emptySet());
+        shownFeaturesConfig.set(Collections.emptySet());
+    }
+
     public Seq<Feature> quickAccessFeatures() {
         return FeatureManager.getFeatures().select(
                 f -> f != this && !f.getMetadata().isDevelopment());

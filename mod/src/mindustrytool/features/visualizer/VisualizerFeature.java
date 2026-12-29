@@ -107,6 +107,10 @@ public class VisualizerFeature extends Feature {
     private static final String[] INT_RATE_CACHE = new String[101];
     private static final String[] TENTHS_RATE_CACHE = new String[100];
 
+    private static final int MAX_DASH_LINE_DIVISIONS = 512;
+    private static final int MAX_FLUID_DROPS = 128;
+    private static final int MAX_BRIDGE_ICONS = 64;
+
     static {
         for (int i = 0; i <= 100; i++) {
             INT_RATE_CACHE[i] = i + "/s";
@@ -221,6 +225,19 @@ public class VisualizerFeature extends Feature {
 
     public static String turretSettingKey(Block block) {
         return "mindustrytool.features.visualizer.turret." + block.name;
+    }
+
+    public static int boundedDashDivisions(float x1, float y1, float x2, float y2) {
+        float raw = Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2)) / Vars.tilesize * 2f;
+        return raw > MAX_DASH_LINE_DIVISIONS ? MAX_DASH_LINE_DIVISIONS : (int) raw;
+    }
+
+    public static int boundedFluidDrops(float dist) {
+        int drops = (int) (dist / 10f);
+        if (drops < 1) {
+            return 1;
+        }
+        return drops > MAX_FLUID_DROPS ? MAX_FLUID_DROPS : drops;
     }
 
     public boolean isTurretBlock(Block block) {
@@ -522,7 +539,7 @@ public class VisualizerFeature extends Feature {
                         float safeSpeed = speed > 0.001f ? speed : 1f;
 
                         float prevProgress = 1.0f;
-                        for (int i = 0; i < count; i++) {
+                        for (int i = 0; i < count && i < MAX_BRIDGE_ICONS; i++) {
                             long entry = rawBuffer[i];
                             short itemId = TimeItem.item(entry);
                             Item item = Vars.content.item(itemId);
@@ -588,7 +605,7 @@ public class VisualizerFeature extends Feature {
                 continue;
             }
             TextureRegion icon = item.fullIcon != null ? item.fullIcon : item.uiIcon;
-            for (int i = 0; i < amount; i++) {
+            for (int i = 0; i < amount && index < MAX_BRIDGE_ICONS; i++) {
                 float p = Math.max(0f, progress - (index * 0.18f));
                 drawItemAt(x1, y1, x2, y2, icon, p);
                 index++;
@@ -632,7 +649,7 @@ public class VisualizerFeature extends Feature {
                 continue;
             }
             TextureRegion icon = item.fullIcon != null ? item.fullIcon : item.uiIcon;
-            for (int i = 0; i < amount; i++) {
+            for (int i = 0; i < amount && index < MAX_BRIDGE_ICONS; i++) {
                 float p = Math.max(0f, progress - (index * 0.2f));
                 drawItemAt(x1, y1, x2, y2, icon, p);
                 index++;
@@ -690,6 +707,7 @@ public class VisualizerFeature extends Feature {
 
         int itemTypes = build.items.length();
         int index = total;
+        int drawn = 0;
         for (int id = 0; id < itemTypes; id++) {
             int amount = build.items.get(id);
             if (amount <= 0) {
@@ -700,10 +718,11 @@ public class VisualizerFeature extends Feature {
                 continue;
             }
             TextureRegion icon = item.fullIcon != null ? item.fullIcon : item.uiIcon;
-            for (int i = 0; i < amount; i++) {
+            for (int i = 0; i < amount && drawn < MAX_BRIDGE_ICONS; i++) {
                 float progress = (float) index / total;
                 drawItemAt(build.x, build.y, linked.x, linked.y, icon, progress);
                 index--;
+                drawn++;
             }
         }
     }
@@ -718,7 +737,7 @@ public class VisualizerFeature extends Feature {
             Lines.line(x1, y1, x2, y2, false);
         }
 
-        int drops = Math.max(1, (int) (dist / 10f));
+        int drops = boundedFluidDrops(dist);
         float timeOffset = (Time.time * 0.035f) % 1f;
 
         for (int d = 0; d < drops; d++) {
@@ -1264,7 +1283,7 @@ public class VisualizerFeature extends Feature {
         colorScratch.set(baseColor != null ? baseColor : Pal.accent);
         colorScratch.a = cachedTargetLineOpacity;
 
-        Drawf.dashLine(colorScratch, turret.x, turret.y, tx, ty);
+        drawBoundedDashLine(colorScratch, turret.x, turret.y, tx, ty);
 
         boolean targetOnScreen = tx + 16f >= viewBounds.x && tx - 16f <= viewBounds.x + viewBounds.width
                 && ty + 16f >= viewBounds.y && ty - 16f <= viewBounds.y + viewBounds.height;
@@ -1305,6 +1324,16 @@ public class VisualizerFeature extends Feature {
             return Mathf.clamp(((Healthc) target).healthf(), 0f, 1f);
         }
         return 1f;
+    }
+
+    private void drawBoundedDashLine(Color color, float x, float y, float x2, float y2) {
+        int divisions = boundedDashDivisions(x, y, x2, y2);
+        Lines.stroke(3f);
+        Draw.color(Pal.gray, color.a);
+        Lines.dashLine(x, y, x2, y2, divisions);
+        Lines.stroke(1f, color);
+        Lines.dashLine(x, y, x2, y2, divisions);
+        Draw.reset();
     }
 
     public static class BridgeFlowState implements Poolable {
