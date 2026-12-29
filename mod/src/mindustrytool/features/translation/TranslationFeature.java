@@ -117,7 +117,7 @@ public class TranslationFeature extends Feature {
                 .icon(FileIcon.of("translate.png"))
                 .order(22)
                 .enabledByDefault(false)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         config = configGroup();

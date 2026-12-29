@@ -45,7 +45,7 @@ public class QuickRotateFeature extends Feature {
                 .id("quick-rotate")
                 .icon(Icon.refresh)
                 .order(13)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         config = configGroup();

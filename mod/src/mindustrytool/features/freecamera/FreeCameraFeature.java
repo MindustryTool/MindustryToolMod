@@ -25,7 +25,7 @@ public class FreeCameraFeature extends Feature {
                 .icon(FileIcon.of("move.png"))
                 .order(6)
                 .enabledByDefault(false)
-                .quickAccessByDefault(true)
+                .quickAccessByDefault(false)
                 .build());
 
         bindToggle("freecameratoggle", KeyCode.unset);

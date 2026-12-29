@@ -4,9 +4,16 @@ import static solim.UI.*;
 
 import arc.Core;
 import arc.graphics.Color;
+import arc.graphics.g2d.TextureRegion;
 import arc.scene.Element;
+import arc.scene.style.Drawable;
+import arc.scene.style.TextureRegionDrawable;
 import java.util.Locale;
+import mindustry.Vars;
 import mindustry.gen.Icon;
+import mindustry.gen.Tex;
+import mindustry.graphics.Pal;
+import mindustry.type.UnitType;
 import mindustrytool.components.SettingCard;
 import mindustrytool.components.SettingKeybindCard;
 import mindustrytool.components.SettingScaffold;
@@ -27,6 +34,7 @@ public class HealthBarSettingsView extends Component {
     protected Element build() {
         return SettingScaffold.build(() -> {
             headerCard();
+            unitTypesCard();
             targetLayersCard();
             visualStylingCard();
             keybindsCard();
@@ -34,12 +42,52 @@ public class HealthBarSettingsView extends Component {
         });
     }
 
+    private Component headerCard() {
+        return SettingCard.header(feature, "TACTICAL");
+    }
+
     private void keybindsCard() {
         SettingKeybindCard.forFeature(feature);
     }
 
-    private Component headerCard() {
-        return SettingCard.header(feature, "TACTICAL");
+    private Component unitTypesCard() {
+        return SettingCard.card().children(() -> {
+            row().props(growX(), gap(unit(2)), center()).children(() -> {
+                icon(Icon.units).props(size(unit(5)), prefWidth(unit(5)), prefHeight(unit(5)), color(Pal.accent));
+                text(Core.bundle.get("feature.health-bar.settings.section.units"))
+                        .props(color(Pal.accent), growX(), left());
+
+                row().props(gap(unit(1))).children(() -> {
+                    button(Core.bundle.get("feature.health-bar.settings.all"), () -> feature.setAllUnitTypesVisible(true))
+                            .props(style(WebStyles.outlineText()), height(unit(8)), prefHeight(unit(8)), padding(unit(1), unit(2.5f), unit(1), unit(2.5f)));
+
+                    button(Core.bundle.get("feature.health-bar.settings.none"), () -> feature.setAllUnitTypesVisible(false))
+                            .props(style(WebStyles.ghostText()), height(unit(8)), prefHeight(unit(8)), padding(unit(1), unit(2.5f), unit(1), unit(2.5f)));
+                });
+            });
+
+            wrap().props(growX(), left(), gap(unit(1.5f))).children(() -> {
+                for (UnitType type : Vars.content.units()) {
+                    if (!type.isHidden()) {
+                        unitChip(type);
+                    }
+                }
+            });
+        });
+    }
+
+    private void unitChip(UnitType type) {
+        Signal<Boolean> signal = feature.getUnitTypeSignal(type);
+        TextureRegion region = type.uiIcon != null ? type.uiIcon : type.fullIcon;
+        Drawable drawable = region != null ? new TextureRegionDrawable(region) : Tex.clear;
+
+        button()
+                .props(style(WebStyles.filterChip()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), padding(unit(1)), tooltip(type.localizedName), checked(signal))
+                .onClick(() -> feature.setUnitTypeVisible(type, !feature.isUnitTypeVisible(type)))
+                .children(() -> {
+                    icon(drawable)
+                            .props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)), color(signal.map(visible -> Boolean.TRUE.equals(visible) ? Color.white : new Color(1f, 1f, 1f, 0.35f))));
+                });
     }
 
     private Component targetLayersCard() {

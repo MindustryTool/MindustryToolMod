@@ -38,7 +38,7 @@ public class PrettyChatFeature extends Feature {
         super(FeatureMetadata.builder()
                 .id("pretty-chat")
                 .icon(FileIcon.of("sparkles.png"))
-                .quickAccess(true)
+                .quickAccess(false)
                 .development(false)
                 .enabledByDefault(false)
                 .build());

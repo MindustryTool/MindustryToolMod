@@ -1,4 +1,12 @@
-## ADDED Requirements
+# pause-menu-settings Specification
+
+## Purpose
+
+In-game pause menu entry to the full Mindustry Tool feature settings dialog, injected into Mindustry's pause menu (`Vars.ui.paused`) once per process on both mobile and desktop. Created by archiving change quickaccess-visibility-controls.
+
+## Requirements
+
+**Source: quickaccess-visibility-controls**
 
 ### Requirement: Pause menu settings button injection
 The system SHALL inject a Mindustry Tool button into Mindustry's in-game pause menu (`Vars.ui.paused`) that opens the full feature settings dialog (`FeatureSettingDialog`). The button SHALL be registered once per process from `Main` on `ClientLoadEvent`, SHALL be present on both mobile and desktop layouts, SHALL be idempotent across repeated pause-menu shows, and SHALL NOT depend on any feature being enabled.

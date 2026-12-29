@@ -98,7 +98,7 @@ public class SmartDrillFeature extends Feature {
                 .id("smart-drill")
                 .icon(FileIcon.of("pickaxe.png"))
                 .order(11)
-                .quickAccess(true)
+                .quickAccess(false)
                 .enabledByDefault(false)
                 .development(false)
                 .credit("Auto Drill", "Pointifix", "https://github.com/Pointifix/AutoDrill",

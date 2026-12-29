@@ -100,7 +100,7 @@ public class AutoplayFeature extends Feature {
                 .id("autoplay")
                 .icon(FileIcon.of("autoplay.png"))
                 .enabledByDefault(false)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         ConfigGroup config = configGroup();

@@ -50,7 +50,7 @@ public class ChatFeature extends Feature {
                 .icon(FileIcon.of("message-circle.png"))
                 .order(20)
                 .enabledByDefault(true)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         config = configGroup();

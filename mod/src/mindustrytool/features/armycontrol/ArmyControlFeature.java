@@ -81,7 +81,7 @@ public class ArmyControlFeature extends Feature {
                 .icon(FileIcon.of("swords.png"))
                 .order(6)
                 .enabledByDefault(false)
-                .quickAccess(true)
+                .quickAccess(false)
                 .build());
 
         config = configGroup();
