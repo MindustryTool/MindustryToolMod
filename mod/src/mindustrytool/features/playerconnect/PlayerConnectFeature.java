@@ -6,7 +6,6 @@ import arc.func.Cons;
 import arc.func.Prov;
 import arc.scene.Element;
 import arc.scene.ui.TextButton;
-import arc.scene.ui.layout.Cell;
 import arc.scene.ui.layout.Table;
 import arc.struct.ArrayMap;
 import arc.util.Log;
@@ -674,27 +673,26 @@ public class PlayerConnectFeature extends Feature {
         String manageRoomLabel = Core.bundle.get("feature.player-connect.manage-room", "Manage Room");
         String initialLabel = state.peek() == HostingState.HOSTING ? manageRoomLabel : hostRoomLabel;
 
-        Cell<TextButton> addedCell = PauseMenuLayout.addButton(
+        TextButton addedButton = PauseMenuLayout.addButton(
                 Vars.ui.paused.cont,
                 PAUSE_BUTTON_NAME,
                 initialLabel,
                 Icon.planet,
                 this::onPauseMenuButtonClicked);
-        if (addedCell == null) {
+        if (addedButton == null) {
             return;
         }
 
-        addedCell
-                .update(btn -> {
-                    String target = state.peek() == HostingState.HOSTING ? manageRoomLabel : hostRoomLabel;
-                    if (!target.contentEquals(btn.getText())) {
-                        btn.setText(target);
-                        if (Vars.mobile) {
-                            PauseMenuLayout.fitMobileButtonLabel(btn);
-                        }
-                    }
-                })
-                .disabled(b -> Vars.net.client());
+        addedButton.setDisabled(Vars.net::client);
+        addedButton.update(() -> {
+            String target = state.peek() == HostingState.HOSTING ? manageRoomLabel : hostRoomLabel;
+            if (!target.contentEquals(addedButton.getText())) {
+                addedButton.setText(target);
+                if (Vars.mobile) {
+                    PauseMenuLayout.fitMobileButtonLabel(addedButton);
+                }
+            }
+        });
     }
 
     private void onPauseMenuButtonClicked() {

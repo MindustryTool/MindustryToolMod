@@ -50,7 +50,7 @@ public final class PauseMenuLayout {
         reflowMobile(Vars.ui.paused.cont, viewportWidth(), viewportHeight());
     }
 
-    public static @Nullable Cell<TextButton> addButton(
+    public static @Nullable TextButton addButton(
             Table root,
             String name,
             String label,
@@ -82,8 +82,9 @@ public final class PauseMenuLayout {
             root.row();
         }
 
-        if (addedCell != null && addedCell.get() != null) {
-            addedCell.get().name = name;
+        TextButton addedButton = addedCell != null ? addedCell.get() : null;
+        if (addedButton != null) {
+            addedButton.name = name;
         }
 
         if (cells.size >= 2) {
@@ -94,7 +95,7 @@ public final class PauseMenuLayout {
             reflowMobile(root, viewportWidth(), viewportHeight());
         }
 
-        return addedCell;
+        return addedButton;
     }
 
     public static void reflowMobile(Table root, float viewportWidth, float viewportHeight) {
@@ -106,19 +107,31 @@ public final class PauseMenuLayout {
             return;
         }
 
-        MobileGrid grid = computeMobileGrid(cells.size, viewportWidth, viewportHeight);
+        Seq<Element> elements = new Seq<>(cells.size);
+        for (int i = 0; i < cells.size; i++) {
+            Element element = cells.get(i).get();
+            if (element != null) {
+                elements.add(element);
+            }
+        }
+        if (elements.isEmpty()) {
+            return;
+        }
+
+        MobileGrid grid = computeMobileGrid(elements.size, viewportWidth, viewportHeight);
         lastMobileButtonSize = grid.buttonSize;
+
+        root.clearChildren();
         root.defaults().size(grid.buttonSize).pad(MOBILE_BUTTON_PAD);
 
-        for (int i = 0; i < cells.size; i++) {
-            Cell<?> cell = cells.get(i);
-            cell.colspan(1).size(grid.buttonSize).pad(MOBILE_BUTTON_PAD);
-            boolean endRow = ((i + 1) % grid.cols == 0) || (i == cells.size - 1);
-            Reflect.set(cell, "endRow", endRow);
-
-            Element element = cell.get();
+        for (int i = 0; i < elements.size; i++) {
+            Element element = elements.get(i);
+            root.add(element);
             if (element instanceof TextButton) {
                 fitMobileButtonLabel((TextButton) element, grid.buttonSize);
+            }
+            if ((i + 1) % grid.cols == 0 && i < elements.size - 1) {
+                root.row();
             }
         }
 

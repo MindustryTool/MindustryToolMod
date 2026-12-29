@@ -145,14 +145,23 @@ class PauseMenuLayoutTest extends MindustryTestEnv {
         assertEquals("pc-pause-button", cells.get(6).get().name);
         assertEquals("quit", cells.get(7).get().name);
 
+        root.pack();
+        assertEquals(4 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefWidth(), 0.01f);
+        assertEquals(2 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefHeight(), 0.01f);
         assertEndRows(cells, false, false, false, true, false, false, false, true);
         assertAllColspan(cells, 1);
 
         PauseMenuLayout.reflowMobile(root, 380f, 780f);
+        root.pack();
+        assertEquals(2 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefWidth(), 0.01f);
+        assertEquals(4 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefHeight(), 0.01f);
         assertEndRows(cells, false, true, false, true, false, true, false, true);
         assertAllColspan(cells, 1);
 
         PauseMenuLayout.reflowMobile(root, 800f, 400f);
+        root.pack();
+        assertEquals(4 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefWidth(), 0.01f);
+        assertEquals(2 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefHeight(), 0.01f);
         assertEndRows(cells, false, false, false, true, false, false, false, true);
         assertAllColspan(cells, 1);
     }
@@ -172,6 +181,9 @@ class PauseMenuLayoutTest extends MindustryTestEnv {
         // that cannot be recovered from that API.
         @SuppressWarnings("rawtypes")
         Seq<Cell> cells = root.getCells();
+        root.pack();
+        assertEquals(2 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefWidth(), 0.01f);
+        assertEquals(4 * (PauseMenuLayout.MOBILE_BUTTON_SIZE + PauseMenuLayout.SLOT_EXTRA), root.getPrefHeight(), 0.01f);
         assertEquals(8, cells.size);
         assertEquals("pc-pause-button", cells.get(5).get().name);
         assertEquals("mindustrytool-pause-button", cells.get(6).get().name);
@@ -205,6 +217,7 @@ class PauseMenuLayoutTest extends MindustryTestEnv {
         // that cannot be recovered from that API.
         @SuppressWarnings("rawtypes")
         Seq<Cell> cells = root.getCells();
+        root.pack();
         assertEquals(6, cells.size);
         assertEquals("mindustrytool-pause-button", cells.get(3).get().name);
         assertEquals("pc-pause-button", cells.get(4).get().name);
@@ -213,6 +226,69 @@ class PauseMenuLayoutTest extends MindustryTestEnv {
         assertEquals(2, Reflect.<Integer>get(cells.get(4), "colspan").intValue());
         assertTrue(cells.get(3).isEndRow());
         assertTrue(cells.get(4).isEndRow());
+    }
+
+    @Test
+    void mobileReflowPreservesButtonUpdateAndDisabledBehavior() {
+        Vars.mobile = true;
+        setViewport(800, 400);
+        Table root = buildVanillaMobilePauseTable();
+        boolean[] updated = {false};
+
+        TextButton added = PauseMenuLayout.addButton(root, "pc-pause-button", "Host Room", testIcon(), () -> {
+        });
+        assertNotNull(added);
+        added.update(() -> updated[0] = true);
+        added.setDisabled(() -> true);
+
+        PauseMenuLayout.reflowMobile(root, 380f, 780f);
+        root.pack();
+        root.act(0f);
+
+        assertTrue(updated[0]);
+        assertTrue(added.isDisabled());
+    }
+
+    @Test
+    void mobilePackAndLayoutSucceedAcrossButtonCountsAndIntermediatePack() {
+        Vars.mobile = true;
+        int[][] viewports = {
+                {800, 400},
+                {640, 360},
+                {380, 780},
+                {320, 640}
+        };
+
+        for (int[] vp : viewports) {
+            setViewport(vp[0], vp[1]);
+            Table editor = new Table();
+            editor.defaults().size(130f).pad(5f);
+            addMobileButton(editor, "back", "Back");
+            addMobileButton(editor, "settings", "Settings");
+            editor.row();
+            addMobileButton(editor, "host", "Host Game");
+            addMobileButton(editor, "quit", "Quit");
+
+            PauseMenuLayout.addButton(editor, "mindustrytool-pause-button", "Mindustry Tool", testIcon(), () -> {
+            });
+            editor.pack();
+            PauseMenuLayout.addButton(editor, "pc-pause-button", "Host Room", testIcon(), () -> {
+            });
+            editor.pack();
+
+            Table campaign = buildVanillaMobilePauseTable();
+            PauseMenuLayout.addButton(campaign, "mindustrytool-pause-button", "Mindustry Tool", testIcon(), () -> {
+            });
+            campaign.pack();
+            PauseMenuLayout.addButton(campaign, "pc-pause-button", "Host Room", testIcon(), () -> {
+            });
+            campaign.pack();
+
+            assertTrue(editor.getPrefWidth() <= vp[0]);
+            assertTrue(editor.getPrefHeight() <= vp[1]);
+            assertTrue(campaign.getPrefWidth() <= vp[0]);
+            assertTrue(campaign.getPrefHeight() <= vp[1]);
+        }
     }
 
     @Test
