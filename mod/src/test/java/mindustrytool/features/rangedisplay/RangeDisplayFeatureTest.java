@@ -14,8 +14,10 @@ import arc.struct.Seq;
 import solim.reactive.Effect;
 import mindustry.Vars;
 import mindustry.core.ContentLoader;
+import mindustry.core.World;
 import mindustry.game.Rules;
 import mindustry.world.Tile;
+import mindustry.world.Tiles;
 import mindustry.world.blocks.defense.BuildTurret;
 import mindustry.world.blocks.defense.ForceProjector;
 import mindustry.world.blocks.defense.MendProjector;
@@ -460,6 +462,57 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         boolean inView4 = x4 + dropRadius >= viewBounds.x && x4 - dropRadius <= viewBounds.x + viewBounds.width
                 && y4 + dropRadius >= viewBounds.y && y4 - dropRadius <= viewBounds.y + viewBounds.height;
         assertFalse(inView4, "Spawn tile beyond boundary edge must be culled");
+    }
+
+    @Test
+    void testBoundedRangeSanitizesAndCapsAbsurdModdedValues() {
+        assertEquals(0f, RangeDisplayFeature.boundedRange(0f, 40000f), 0.001f);
+        assertEquals(0f, RangeDisplayFeature.boundedRange(-10f, 40000f), 0.001f);
+        assertEquals(0f, RangeDisplayFeature.boundedRange(Float.NaN, 40000f), 0.001f);
+        assertEquals(250f, RangeDisplayFeature.boundedRange(250f, 40000f), 0.001f);
+        assertEquals(40000f, RangeDisplayFeature.boundedRange(100000f, 40000f), 0.001f);
+        assertEquals(40000f, RangeDisplayFeature.boundedRange(Float.POSITIVE_INFINITY, 40000f), 0.001f);
+    }
+
+    @Test
+    void testRangeCapDerivedFromMapExtent() {
+        World prevWorld = Vars.world;
+        try {
+            Vars.world = null;
+            assertEquals(5000f, RangeDisplayFeature.computeRangeCap(), 0.001f);
+
+            Vars.world = new World();
+            assertEquals(5000f, RangeDisplayFeature.computeRangeCap(), 0.001f);
+
+            Vars.world.tiles = new Tiles(3, 5);
+            assertEquals(5 * Vars.tilesize, RangeDisplayFeature.computeRangeCap(), 0.001f);
+
+            Vars.world.tiles = new Tiles(9, 4);
+            assertEquals(9 * Vars.tilesize, RangeDisplayFeature.computeRangeCap(), 0.001f);
+        } finally {
+            Vars.world = prevWorld;
+        }
+    }
+
+    @Test
+    void testDrawnGeometrySegmentCountsStayBounded() {
+        int normalSides = RangeDisplayFeature.boundedCircleSides(100f);
+        assertTrue(normalSides >= 11);
+
+        int cappedSides = RangeDisplayFeature.boundedCircleSides(100000f);
+        assertEquals(cappedSides, RangeDisplayFeature.boundedCircleSides(Float.POSITIVE_INFINITY));
+        assertTrue(cappedSides >= normalSides);
+        assertTrue(cappedSides < 1000);
+
+        int dashCapped = RangeDisplayFeature.boundedDashCircleSides(100000f);
+        assertEquals(0, dashCapped % 2);
+        assertTrue(dashCapped >= 10);
+        assertEquals(dashCapped, RangeDisplayFeature.boundedDashCircleSides(Float.POSITIVE_INFINITY));
+
+        assertEquals(20, RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, 80f, 0f));
+        int lineCapped = RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, 100000f, 0f);
+        assertEquals(lineCapped, RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, Float.POSITIVE_INFINITY, 0f));
+        assertEquals(0, RangeDisplayFeature.boundedDashLineDivisions(Float.NaN, 0f, Float.NaN, 0f));
     }
 
     private static float getCachedFloat(RangeDisplayFeature feature, String fieldName) throws Exception {

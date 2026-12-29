@@ -41,6 +41,7 @@ import mindustry.ui.fragments.HudFragment;
 import mindustrytool.features.teamresource.SplitBar;
 import mindustrytool.features.teamresource.TeamResourceFeature;
 import mindustrytool.features.teamresource.TeamResourceState;
+import mindustrytool.features.rangedisplay.RangeDisplayFeature;
 import mindustrytool.features.visualizer.VisualizerFeature;
 import mindustrytool.features.visualizer.VisualizerFeature.BridgeFlowState;
 import mindustrytool.test.MindustryTestEnv;
@@ -218,6 +219,40 @@ class RenderLoopAllocationTest extends MindustryTestEnv {
 
         assertEquals(0L, allocated, "Frustum culling bounds checks must allocate 0 bytes");
         assertEquals(120, culledCount, "2 out of 5 entities culled * 60 frames = 120");
+    }
+
+    @Test
+    void testRangeBoundingMathZeroAllocation() {
+        for (int i = 0; i < 100; i++) {
+            float range = RangeDisplayFeature.boundedRange(i * 1000f, 40000f);
+            RangeDisplayFeature.boundedRange(Float.NaN, 40000f);
+            RangeDisplayFeature.boundedCircleSides(range);
+            RangeDisplayFeature.boundedCircleSides(Float.POSITIVE_INFINITY);
+            RangeDisplayFeature.boundedDashCircleSides(range);
+            RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, range, 0f);
+            VisualizerFeature.boundedDashDivisions(0f, 0f, range, 0f);
+            VisualizerFeature.boundedFluidDrops(range);
+        }
+
+        long startAlloc = threadBean.getThreadAllocatedBytes(threadId);
+        for (int frame = 0; frame < 60; frame++) {
+            float range = RangeDisplayFeature.boundedRange(frame * 2000f, 40000f);
+            int circleSides = RangeDisplayFeature.boundedCircleSides(range);
+            int dashSides = RangeDisplayFeature.boundedDashCircleSides(range);
+            int divisions = RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, range, 0f);
+            int visDivisions = VisualizerFeature.boundedDashDivisions(0f, 0f, range, 0f);
+            int drops = VisualizerFeature.boundedFluidDrops(range);
+
+            assertTrue(circleSides > 0);
+            assertTrue(dashSides > 0);
+            assertTrue(divisions >= 0);
+            assertTrue(visDivisions >= 0);
+            assertTrue(drops > 0);
+        }
+        long endAlloc = threadBean.getThreadAllocatedBytes(threadId);
+        long allocated = endAlloc - startAlloc;
+
+        assertEquals(0L, allocated, "Range and segment bounding math must allocate 0 bytes on heap");
     }
 
     @Test

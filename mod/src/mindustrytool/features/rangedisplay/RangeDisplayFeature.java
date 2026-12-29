@@ -10,6 +10,7 @@ import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.Lines;
 import arc.input.KeyCode;
 import arc.math.geom.Rect;
+import arc.math.geom.Vec2;
 import arc.struct.ObjectMap;
 import arc.struct.ObjectMap.Entry;
 import arc.struct.Seq;
@@ -22,7 +23,6 @@ import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Groups;
 import mindustry.gen.Unit;
-import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
 import mindustry.world.Block;
@@ -57,6 +57,13 @@ import solim.reactive.Signal;
 public class RangeDisplayFeature extends Feature {
 
     private static final Color ORANGE = Color.valueOf("#FFA500");
+
+    private static final float FALLBACK_RANGE_CAP = 5000f;
+    private static final int MAX_CIRCLE_SIDES = 512;
+    private static final int MAX_DASH_CIRCLE_SIDES = 256;
+    private static final int MAX_DASH_LINE_DIVISIONS = 512;
+
+    private static final Vec2 dashCircleScratch = new Vec2();
 
     public final ConfigGroup config;
     public final ConfigValue<Float> opacityConfig;
@@ -156,6 +163,7 @@ public class RangeDisplayFeature extends Feature {
     private boolean frameDrawPointDefenseRange = true;
     private boolean frameUseTeamColorForSpecial = false;
     private boolean frameDashed = true;
+    private float frameRangeCap = FALLBACK_RANGE_CAP;
     private @Nullable Team framePlayerTeam;
 
     public RangeDisplayFeature() {
@@ -273,6 +281,39 @@ public class RangeDisplayFeature extends Feature {
 
     public static String blockSettingKey(Block block) {
         return "mindustrytool.features.range-display.block." + block.name;
+    }
+
+    public static float computeRangeCap() {
+        if (Vars.world != null) {
+            float span = Math.max(Vars.world.width(), Vars.world.height()) * Vars.tilesize;
+            if (span > 0f) {
+                return span;
+            }
+        }
+        return FALLBACK_RANGE_CAP;
+    }
+
+    public static float boundedRange(float range, float cap) {
+        return range > 0f ? Math.min(range, cap) : 0f;
+    }
+
+    public static int boundedCircleSides(float radius) {
+        float raw = 11f + radius * 0.4f;
+        return raw > MAX_CIRCLE_SIDES ? MAX_CIRCLE_SIDES : (int) raw;
+    }
+
+    public static int boundedDashCircleSides(float radius) {
+        float raw = 10f + radius * 0.6f;
+        if (raw > MAX_DASH_CIRCLE_SIDES) {
+            raw = MAX_DASH_CIRCLE_SIDES;
+        }
+        int sides = (int) raw;
+        return sides % 2 == 1 ? sides + 1 : sides;
+    }
+
+    public static int boundedDashLineDivisions(float x1, float y1, float x2, float y2) {
+        float raw = Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2)) / Vars.tilesize * 2f;
+        return raw > MAX_DASH_LINE_DIVISIONS ? MAX_DASH_LINE_DIVISIONS : (int) raw;
     }
 
     public boolean isTurretBlock(Block block) {
@@ -476,13 +517,14 @@ public class RangeDisplayFeature extends Feature {
         framePlayerTeam = Vars.player != null ? Vars.player.team() : null;
 
         Core.camera.bounds(viewBounds);
+        frameRangeCap = computeRangeCap();
 
         float z = Draw.z();
         Draw.z(Layer.overlayUI);
 
         if (frameDrawSpawnerRange && Vars.spawner != null && Vars.spawner.getSpawns() != null
                 && Vars.state.rules != null) {
-            float dropRadius = Vars.state.rules.dropZoneRadius;
+            float dropRadius = boundedRange(Vars.state.rules.dropZoneRadius, frameRangeCap);
             Color spawnerColor = Vars.state.rules.waveTeam != null ? Vars.state.rules.waveTeam.color : Color.scarlet;
             Seq<Tile> spawns = Vars.spawner.getSpawns();
             for (int i = 0; i < spawns.size; i++) {
@@ -567,7 +609,7 @@ public class RangeDisplayFeature extends Feature {
             }
         }
 
-        float range = unit.range();
+        float range = boundedRange(unit.range(), frameRangeCap);
         if (range <= 0f) {
             return;
         }
@@ -706,6 +748,7 @@ public class RangeDisplayFeature extends Feature {
             range = ((ShockwaveTower) build.block).range;
         }
 
+        range = boundedRange(range, frameRangeCap);
         if (range <= 0f) {
             return;
         }
@@ -736,10 +779,11 @@ public class RangeDisplayFeature extends Feature {
         }
 
         float minRange = isTurret && build.block instanceof Turret ? ((Turret) build.block).minRange : 0f;
+        minRange = boundedRange(minRange, frameRangeCap);
         if (minRange > 0f) {
             colorScratch.set(Color.scarlet).a(frameOpacity * 0.7f);
             Lines.stroke(frameStrokeWidth, colorScratch);
-            Lines.dashCircle(x, y, minRange);
+            drawBoundedDashCircle(x, y, minRange);
         }
     }
 
@@ -767,9 +811,20 @@ public class RangeDisplayFeature extends Feature {
         colorScratch.set(color).a(frameOpacity);
         Lines.stroke(frameStrokeWidth, colorScratch);
         if (frameDashed) {
-            Lines.dashCircle(x, y, range);
+            drawBoundedDashCircle(x, y, range);
         } else {
-            Lines.circle(x, y, range);
+            Lines.poly(x, y, boundedCircleSides(range), range);
+        }
+    }
+
+    private void drawBoundedDashCircle(float x, float y, float radius) {
+        int sides = boundedDashCircleSides(radius);
+        for (int i = 0; i < sides; i += 2) {
+            dashCircleScratch.set(radius, 0).rotate(360f / sides * i + 90f);
+            float x1 = dashCircleScratch.x;
+            float y1 = dashCircleScratch.y;
+            dashCircleScratch.set(radius, 0).rotate(360f / sides * (i + 1) + 90f);
+            Lines.line(x1 + x, y1 + y, dashCircleScratch.x + x, dashCircleScratch.y + y);
         }
     }
 
@@ -777,9 +832,20 @@ public class RangeDisplayFeature extends Feature {
         colorScratch.set(color).a(frameOpacity);
         Lines.stroke(frameStrokeWidth, colorScratch);
         if (frameDashed) {
-            Drawf.dashSquareBasic(x, y, range);
+            drawBoundedDashRect(x - range / 2f, y - range / 2f, range, range);
         } else {
             Lines.rect(x - range / 2f, y - range / 2f, range, range);
         }
+    }
+
+    private void drawBoundedDashRect(float x, float y, float width, float height) {
+        drawBoundedDashLine(x, y, x + width, y);
+        drawBoundedDashLine(x + width, y, x + width, y + height);
+        drawBoundedDashLine(x + width, y + height, x, y + height);
+        drawBoundedDashLine(x, y + height, x, y);
+    }
+
+    private void drawBoundedDashLine(float x1, float y1, float x2, float y2) {
+        Lines.dashLine(x1, y1, x2, y2, boundedDashLineDivisions(x1, y1, x2, y2));
     }
 }

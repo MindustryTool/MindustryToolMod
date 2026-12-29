@@ -291,6 +291,24 @@ class VisualizerFeatureTest extends MindustryTestEnv {
     }
 
     @Test
+    void testDashDivisionsAndFluidDropsStayBounded() {
+        assertEquals(20, VisualizerFeature.boundedDashDivisions(0f, 0f, 80f, 0f));
+        assertEquals(0, VisualizerFeature.boundedDashDivisions(Float.NaN, 0f, Float.NaN, 0f));
+
+        int capped = VisualizerFeature.boundedDashDivisions(0f, 0f, 100000f, 0f);
+        assertEquals(capped, VisualizerFeature.boundedDashDivisions(0f, 0f, Float.POSITIVE_INFINITY, 0f));
+        assertTrue(capped >= 20);
+
+        assertEquals(1, VisualizerFeature.boundedFluidDrops(0f));
+        assertEquals(1, VisualizerFeature.boundedFluidDrops(Float.NaN));
+        assertEquals(10, VisualizerFeature.boundedFluidDrops(100f));
+
+        int dropCapped = VisualizerFeature.boundedFluidDrops(100000f);
+        assertEquals(dropCapped, VisualizerFeature.boundedFluidDrops(Float.POSITIVE_INFINITY));
+        assertTrue(dropCapped >= 10);
+    }
+
+    @Test
     void testBridgeFlowStateManagement() {
         VisualizerFeature feature = new VisualizerFeature();
         ItemTurret dummy = new ItemTurret("vis-dummy-bridge");
