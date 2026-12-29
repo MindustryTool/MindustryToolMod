@@ -99,6 +99,8 @@ public class SmartDrillFeature extends Feature {
                 .quickAccess(true)
                 .enabledByDefault(false)
                 .development(false)
+                .credit("Auto Drill", "Pointifix", "https://github.com/Pointifix/AutoDrill",
+                        "feature.smart-drill.credit")
                 .build());
 
         this.config = configGroup();

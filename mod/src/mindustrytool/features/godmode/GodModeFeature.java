@@ -60,6 +60,7 @@ public class GodModeFeature extends Feature {
                 .order(5)
                 .enabledByDefault(false)
                 .quickAccess(true)
+                .credit("Schema", "xzxADIxzx", "https://github.com/xzxADIxzx/Scheme-Size", "feature.god-mode.credit")
                 .build());
 
         config = configGroup();

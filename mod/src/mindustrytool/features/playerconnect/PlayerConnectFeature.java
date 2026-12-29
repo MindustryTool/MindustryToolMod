@@ -114,6 +114,8 @@ public class PlayerConnectFeature extends Feature {
                 .icon(Icon.planet)
                 .order(3)
                 .enabledByDefault(true)
+                .credit("Schema", "xzxADIxzx", "https://github.com/xzxADIxzx/Scheme-Size",
+                        "feature.player-connect.credit")
                 .build());
 
         this.networkSyncOnEnable = networkSyncOnEnable;

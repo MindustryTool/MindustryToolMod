@@ -5,11 +5,17 @@ import static solim.UI.*;
 import arc.Core;
 import arc.graphics.Color;
 import arc.scene.Element;
+import arc.util.Log;
 import arc.util.Nullable;
 import arc.util.Scaling;
+import java.util.List;
 import mindustry.Vars;
+import mindustry.graphics.Pal;
 import mindustry.ui.Styles;
+import mindustrytool.components.FileIcon;
+import mindustrytool.components.WebStyles;
 import mindustrytool.features.Feature;
+import mindustrytool.features.FeatureCredit;
 import mindustrytool.services.PreviewVideos;
 import solim.core.Component;
 import solim.core.Units;
@@ -79,9 +85,70 @@ public class FeatureHelpView extends Component {
                                 if (videoUrl != null) {
                                     when(videoAvailable).thenDo(() -> videoPreview(videoWidth, videoHeight));
                                 }
+
+                                List<FeatureCredit> credits = feature.getMetadata().getCredits();
+                                if (!credits.isEmpty()) {
+                                    divider();
+
+                                    text(Core.bundle.get("feature.help.credits"))
+                                            .props(style(Styles.defaultLabel), color(Pal.accent), left());
+
+                                    for (FeatureCredit credit : credits) {
+                                        column()
+                                                .props(growX(), gap(2f), left())
+                                                .children(() -> {
+                                                    row()
+                                                            .props(growX(), gap(8f), left())
+                                                            .children(() -> {
+                                                                text(credit.getProject())
+                                                                        .props(style(Styles.defaultLabel),
+                                                                                color(Color.white), left());
+                                                                text(credit.getAuthor())
+                                                                        .props(color(Color.lightGray), fontScale(0.9f),
+                                                                                left());
+                                                                spacer();
+                                                                button(() -> openCreditUrl(credit.getUrl()))
+                                                                        .props(style(WebStyles.ghost()), size(32f),
+                                                                                prefWidth(32f), prefHeight(32f),
+                                                                                tooltip(Core.bundle.get(
+                                                                                        "web-feature.button.open")))
+                                                                        .children(() -> icon(FileIcon.of(
+                                                                                "external-link.png"))
+                                                                                .props(size(18f), prefWidth(18f),
+                                                                                        prefHeight(18f),
+                                                                                        color(Pal.accent)));
+                                                            });
+
+                                                    text(Core.bundle.format(credit.getDescriptionKey(),
+                                                            credit.getProject(), credit.getAuthor()))
+                                                            .props(color(Color.lightGray), textWrap(true), left());
+
+                                                    text(credit.getUrl())
+                                                            .props(color(Color.gray), fontScale(0.8f),
+                                                                    textWrap(true), left(),
+                                                                    onClick(() -> openCreditUrl(credit.getUrl())));
+                                                });
+                                    }
+                                }
                             });
                 })
                 .element();
+    }
+
+    private void openCreditUrl(String url) {
+        try {
+            if (!Core.app.openURI(url)) {
+                copyCreditUrlToClipboard(url);
+            }
+        } catch (Exception e) {
+            Log.err("Failed to open credit URL: " + url, e);
+            copyCreditUrlToClipboard(url);
+        }
+    }
+
+    private void copyCreditUrlToClipboard(String url) {
+        Core.app.setClipboardText(url);
+        Vars.ui.showInfoFade(Core.bundle.get("feature.toast.copied"));
     }
 
     private void videoPreview(Readable<Float> width, Readable<Float> height) {
