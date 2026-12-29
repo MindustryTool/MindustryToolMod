@@ -4,6 +4,7 @@ import static solim.UI.*;
 
 import arc.Core;
 import arc.scene.Element;
+import arc.util.Nullable;
 import java.util.List;
 import mindustry.gen.Icon;
 import mindustrytool.components.FileIcon;
@@ -11,12 +12,14 @@ import mindustrytool.components.SettingCard;
 import mindustrytool.components.SettingSlider;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.Feature;
+import mindustrytool.features.settings.FeatureSettingDialog;
 import solim.core.Component;
 import solim.reactive.Readable;
 
 public class QuickAccessSettingsView extends Component {
 
     private final QuickAccessFeature feature;
+    private @Nullable FeatureSettingDialog fullSettingsDialog;
 
     public QuickAccessSettingsView(QuickAccessFeature feature) {
         this.feature = feature;
@@ -73,6 +76,15 @@ public class QuickAccessSettingsView extends Component {
     private Component featuresCard() {
         return SettingCard.section(Icon.list,
                 Core.bundle.get("feature.quick-access.settings.visible-features"), () -> {
+                    wrap().props(growX(), left(), gap(unit(1))).children(() -> {
+                        button(Core.bundle.get("feature.quick-access.settings.show-all"), feature::showAllFeatures)
+                                .props(style(WebStyles.outlineText()), height(unit(11)), prefHeight(unit(11)));
+                        button(Core.bundle.get("feature.quick-access.settings.hide-all"), feature::hideAllFeatures)
+                                .props(style(WebStyles.outlineText()), height(unit(11)), prefHeight(unit(11)));
+                        button(Core.bundle.get("feature.quick-access.settings.reset-defaults"), feature::resetVisibility)
+                                .props(style(WebStyles.outlineText()), height(unit(11)), prefHeight(unit(11)));
+                    });
+
                     Readable<List<Feature>> orderedRows = feature.orderedFeaturesSignal();
 
                     reactiveGrid(orderedRows)
@@ -84,10 +96,25 @@ public class QuickAccessSettingsView extends Component {
 
     private Component actionsCard() {
         return SettingCard.card().children(() -> {
+            button(Core.bundle.get("feature.quick-access.settings.open-full-settings"), this::showFullSettings)
+                    .props(style(WebStyles.outlineText()), height(unit(11)), prefHeight(unit(11)), growX());
+
             button(Core.bundle.get("feature.quick-access.settings.reset-position"),
                     feature::resetPosition)
                     .props(style(WebStyles.outlineText()), height(unit(11)), prefHeight(unit(11)), growX());
         });
+    }
+
+    private void showFullSettings() {
+        if (fullSettingsDialog == null) {
+            fullSettingsDialog = new FeatureSettingDialog();
+        }
+        fullSettingsDialog.show();
+    }
+
+    @Override
+    protected void onDispose() {
+        fullSettingsDialog = null;
     }
 
     private static final class FeatureOrderRow extends Component {

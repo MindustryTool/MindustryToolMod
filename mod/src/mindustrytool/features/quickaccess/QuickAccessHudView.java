@@ -3,7 +3,6 @@ package mindustrytool.features.quickaccess;
 import static solim.UI.*;
 
 import arc.Core;
-import arc.func.Prov;
 import arc.graphics.Color;
 import arc.scene.Element;
 import arc.struct.Seq;
@@ -15,11 +14,9 @@ import mindustry.gen.Icon;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
-import mindustrytool.features.settings.FeatureSettingDialog;
 import solim.core.Component;
 import solim.layout.Direction;
 import solim.overlay.Hud;
-import solim.overlay.SolimDialog;
 import solim.reactive.Readable;
 import solim.reactive.Signal;
 import mindustrytool.components.WebStyles;
@@ -44,7 +41,6 @@ public class QuickAccessHudView extends Component {
 
     private final QuickAccessFeature feature;
     private @Nullable Hud hud;
-    private @Nullable FeatureSettingDialog settingDialog;
 
     public QuickAccessHudView(QuickAccessFeature feature) {
         this.feature = feature;
@@ -173,15 +169,8 @@ public class QuickAccessHudView extends Component {
             return button()
                     .props(style(WebStyles.ghost()), size(buttonSize), prefWidth(buttonSize), prefHeight(buttonSize))
                     .onClick(() -> {
-                        if (settingDialog == null) {
-                            settingDialog = new FeatureSettingDialog();
-                        }
-                        settingDialog.show();
-                    })
-                    .onLongClick(300L, () -> {
-                        Prov<SolimDialog> dlg = feature.getSettingDialog();
-                        if (dlg != null) {
-                            dlg.get().show();
+                        if (feature.getSettingDialog() != null) {
+                            feature.getSettingDialog().get().show();
                         }
                     })
                     .children(() -> icon(Icon.settings).props(size(iconSize), prefWidth(iconSize), prefHeight(iconSize)));
@@ -196,10 +185,5 @@ public class QuickAccessHudView extends Component {
         if (hud != null) {
             hud.keepInScreen();
         }
-    }
-
-    @Override
-    protected void onDispose() {
-        settingDialog = null;
     }
 }

@@ -8,6 +8,7 @@
 
 # Brand & Project Names
 category.mindustrytool.name
+menu.mindustry-tool
 web-feature.wiki.name
 web-feature.content-patches.name
 pretty-chat.prettier.uwu.name
