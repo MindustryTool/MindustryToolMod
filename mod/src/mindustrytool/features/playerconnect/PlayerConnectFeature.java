@@ -5,10 +5,10 @@ import arc.Events;
 import arc.func.Cons;
 import arc.func.Prov;
 import arc.scene.Element;
+import arc.scene.ui.TextButton;
 import arc.scene.ui.layout.Cell;
 import arc.scene.ui.layout.Table;
 import arc.struct.ArrayMap;
-import arc.struct.Seq;
 import arc.util.Log;
 import arc.util.Nullable;
 import arc.util.Threads;
@@ -41,8 +41,6 @@ import mindustrytool.features.FeatureMetadata;
 import mindustrytool.features.playerconnect.models.HostingState;
 import mindustrytool.features.playerconnect.models.JoinRequest;
 import mindustrytool.features.playerconnect.net.NetworkProxy;
-import arc.scene.ui.layout.Scl;
-import arc.util.Reflect;
 import mindustry.ui.IntFormat;
 import mindustry.ui.Styles;
 import mindustrytool.features.playerconnect.net.PlayerConnectClient;
@@ -57,6 +55,7 @@ import mindustrytool.models.response.PlayerConnectProvider;
 import mindustrytool.models.response.PlayerConnectRoom;
 import mindustrytool.models.response.PlayerConnectRoomsResponse;
 import mindustrytool.services.MindustryTool;
+import mindustrytool.ui.PauseMenuLayout;
 import mindustrytool.utils.JsonUtils;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
@@ -103,6 +102,7 @@ public class PlayerConnectFeature extends Feature {
     private @Nullable JoinApprovalHudView approvalHud;
     private @Nullable JoinDialogInjector joinInjector;
     private @Nullable JoinRoomDialog joinRoomDialog;
+    private boolean pauseMenuHookRegistered;
 
     public PlayerConnectFeature() {
         this(() -> MindustryTool.getPlayerConnectRooms(""), true);
@@ -656,74 +656,45 @@ public class PlayerConnectFeature extends Feature {
     }
 
     private void injectPauseMenuButton() {
-        if (Vars.ui.paused == null) {
+        if (Vars.ui.paused == null || pauseMenuHookRegistered) {
             return;
         }
 
+        pauseMenuHookRegistered = true;
+        PauseMenuLayout.registerResizeListener();
         Vars.ui.paused.shown(this::ensurePauseMenuButton);
     }
 
     private void ensurePauseMenuButton() {
-        if (Vars.ui.paused == null || Vars.ui.paused.cont == null) {
+        if (!isEnabled() || Vars.ui.paused == null || Vars.ui.paused.cont == null) {
             return;
         }
 
-        Table root = Vars.ui.paused.cont;
-        if (root.find(PAUSE_BUTTON_NAME) != null) {
+        String hostRoomLabel = Core.bundle.get("feature.player-connect.host-room", "Host Room");
+        String manageRoomLabel = Core.bundle.get("feature.player-connect.manage-room", "Manage Room");
+        String initialLabel = state.peek() == HostingState.HOSTING ? manageRoomLabel : hostRoomLabel;
+
+        Cell<TextButton> addedCell = PauseMenuLayout.addButton(
+                Vars.ui.paused.cont,
+                PAUSE_BUTTON_NAME,
+                initialLabel,
+                Icon.planet,
+                this::onPauseMenuButtonClicked);
+        if (addedCell == null) {
             return;
         }
 
-        // Arc's Table.getCells() is declared as Seq<Cell>, with a raw Cell argument
-        // that cannot be recovered from that API.
-        @SuppressWarnings("rawtypes")
-        Seq<Cell> cells = root.getCells();
-        if (cells.isEmpty()) {
-            return;
-        }
-
-        Computed<String> btnText = state.map(s -> s == HostingState.HOSTING
-                ? Core.bundle.get("feature.player-connect.manage-room", "Manage Room")
-                : Core.bundle.get("feature.player-connect.host-room", "Host Room"));
-
-        boolean hasColspan2 = cells.size >= 2
-                && Reflect.<Integer>get(cells.get(cells.size - 2), "colspan") == 2;
-        float btnWidth = Math.min(Core.graphics.getWidth() / Scl.scl() * 0.9f, 450f);
-
-        Cell<?> addedCell;
-        root.row();
-        if (Vars.mobile) {
-            addedCell = root.buttonRow(btnText.get(), Icon.planet, this::onPauseMenuButtonClicked)
-                    .update(btn -> {
-                        btn.name = PAUSE_BUTTON_NAME;
-                        btn.setText(btnText.get());
-                    })
-                    .disabled(b -> Vars.net.client());
-        } else if (hasColspan2) {
-            addedCell = root.button(btnText.get(), Icon.planet, this::onPauseMenuButtonClicked)
-                    .colspan(2)
-                    .width(btnWidth)
-                    .update(btn -> {
-                        btn.name = PAUSE_BUTTON_NAME;
-                        btn.setText(btnText.get());
-                    })
-                    .disabled(b -> Vars.net.client());
-        } else {
-            addedCell = root.button(btnText.get(), Icon.planet, this::onPauseMenuButtonClicked)
-                    .update(btn -> {
-                        btn.name = PAUSE_BUTTON_NAME;
-                        btn.setText(btnText.get());
-                    })
-                    .disabled(b -> Vars.net.client());
-        }
-        root.row();
-
-        if (addedCell != null && addedCell.get() != null) {
-            addedCell.get().name = PAUSE_BUTTON_NAME;
-        }
-
-        if (cells.size >= 2) {
-            cells.swap(cells.size - 1, cells.size - 2);
-        }
+        addedCell
+                .update(btn -> {
+                    String target = state.peek() == HostingState.HOSTING ? manageRoomLabel : hostRoomLabel;
+                    if (!target.contentEquals(btn.getText())) {
+                        btn.setText(target);
+                        if (Vars.mobile) {
+                            PauseMenuLayout.fitMobileButtonLabel(btn);
+                        }
+                    }
+                })
+                .disabled(b -> Vars.net.client());
     }
 
     private void onPauseMenuButtonClicked() {
