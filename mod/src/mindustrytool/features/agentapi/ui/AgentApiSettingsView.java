@@ -191,8 +191,15 @@ public class AgentApiSettingsView extends Component {
 
     private Component actionsCard() {
         return SettingCard.card().children(() -> {
+            button(feature::openChatDialog)
+                    .props(style(WebStyles.primary()), growX(), height(unit(11)), prefHeight(unit(11)), gap(unit(2)))
+                    .children(() -> {
+                        icon(Icon.chat).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)));
+                        text(Core.bundle.get("feature.agent-api.button.open-chat"));
+                    });
+
             button(feature::copyInstruction)
-                    .props(style(WebStyles.primary()), growX(), height(unit(11)), prefHeight(unit(11)), gap(unit(2)),
+                    .props(style(WebStyles.secondary()), growX(), height(unit(11)), prefHeight(unit(11)), gap(unit(2)),
                             disabled(feature.enabled().map(e -> !Boolean.TRUE.equals(e))))
                     .children(() -> {
                         icon(Icon.copy).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)));

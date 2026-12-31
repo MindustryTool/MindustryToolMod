@@ -14,6 +14,10 @@ import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
 import mindustrytool.features.FeatureStateChanged;
+import mindustrytool.features.agentapi.ai.AgentInProcessClient;
+import mindustrytool.features.agentapi.ai.AgentRunner;
+import mindustrytool.features.agentapi.ai.AiProxyClient;
+import mindustrytool.features.agentapi.ai.AiSessionStore;
 import mindustrytool.features.agentapi.routes.BatchRoutes;
 import mindustrytool.features.agentapi.routes.BuildRoutes;
 import mindustrytool.features.agentapi.routes.ChatRoutes;
@@ -43,6 +47,7 @@ import mindustrytool.features.agentapi.services.ScreenshotBridge;
 import mindustrytool.features.agentapi.services.SourceRepository;
 import mindustrytool.features.agentapi.services.TickStepper;
 import mindustrytool.features.agentapi.ui.AgentApiSettingsDialog;
+import mindustrytool.features.agentapi.ui.AgentChatDialog;
 import mindustrytool.features.agentapi.ui.AgentLogDialog;
 import solim.overlay.SolimDialog;
 import solim.reactive.Readable;
@@ -66,6 +71,8 @@ public class AgentApiFeature extends Feature {
     private @Nullable TickStepper tickStepper;
     private @Nullable AgentApiSettingsDialog settingsDialog;
     private @Nullable AgentLogDialog logDialog;
+    private @Nullable AgentChatDialog chatDialog;
+    private @Nullable AgentRunner agentRunner;
     private int activePort = AgentApiConfig.DEFAULT_PORT;
     private boolean stateListenerRegistered;
     private boolean routerBuilt;
@@ -125,6 +132,41 @@ public class AgentApiFeature extends Feature {
             }
             return settingsDialog;
         };
+    }
+
+    @Override
+    public @Nullable Prov<SolimDialog> getMainDialog() {
+        return () -> {
+            ensureAgentRunner();
+            if (chatDialog == null && agentRunner != null) {
+                chatDialog = new AgentChatDialog(this, agentRunner);
+            }
+            return chatDialog;
+        };
+    }
+
+    @Override
+    public void onQuickAccessClick() {
+        openChatDialog();
+    }
+
+    @Override
+    public void onQuickAccessLongClick() {
+        Prov<SolimDialog> dlg = getSettingDialog();
+        if (dlg != null) {
+            dlg.get().show();
+        }
+    }
+
+    public void openChatDialog() {
+        syncGamePaused();
+        Prov<SolimDialog> dlg = getMainDialog();
+        if (dlg != null) {
+            SolimDialog dialog = dlg.get();
+            if (dialog != null) {
+                dialog.show();
+            }
+        }
     }
 
     public void openLogDialog() {
@@ -284,6 +326,7 @@ public class AgentApiFeature extends Feature {
         nextChatLog.start();
         playerInputOverride.register();
         displayCaptureBridge.register();
+        attachAgentRunner(activeRouter, dispatcher);
         if (!stateListenerRegistered) {
             Events.on(StateChangeEvent.class, stateListener);
             stateListenerRegistered = true;
@@ -312,6 +355,9 @@ public class AgentApiFeature extends Feature {
     }
 
     private void stopServer(boolean markStopped) {
+        if (agentRunner != null) {
+            agentRunner.stop();
+        }
         playerInputOverride.clear();
         displayCaptureBridge.clearPending();
         if (stateListenerRegistered) {
@@ -353,6 +399,46 @@ public class AgentApiFeature extends Feature {
         if (Vars.ui != null) {
             Vars.ui.showErrorMessage(message);
         }
+    }
+
+    private void ensureAgentRunner() {
+        if (agentRunner != null) {
+            return;
+        }
+        AgentChatLog nextChatLog = chatLog != null ? chatLog : new AgentChatLog();
+        AgentScriptEngine nextScriptEngine = scriptEngine != null ? scriptEngine : new AgentScriptEngine();
+        TickStepper nextTickStepper = tickStepper != null ? tickStepper : new TickStepper();
+        SourceRepository nextSourceRepo = new SourceRepository(
+                new File(agentDataDir(), "source"),
+                () -> {
+                    String value = config.sourceVersionOverride.get();
+                    return value != null ? value : "";
+                },
+                () -> {
+                    String value = config.localSourcePath.get();
+                    return value != null ? value : "";
+                });
+        GameLifecycleService nextLifecycle = new GameLifecycleService(new File(agentDataDir(), "saves"));
+        ScreenshotBridge nextScreenshot = new ScreenshotBridge();
+        AgentMainThreadDispatcher dispatcher = new AgentMainThreadDispatcher();
+        this.chatLog = nextChatLog;
+        this.scriptEngine = nextScriptEngine;
+        this.tickStepper = nextTickStepper;
+        playerInputOverride.register();
+        displayCaptureBridge.register();
+        commandLog.open();
+        AgentApiRouter activeRouter = buildRouter(
+                nextChatLog, nextScriptEngine, nextTickStepper, nextSourceRepo, nextLifecycle, nextScreenshot,
+                dispatcher, activePort);
+        this.routerBuilt = true;
+        attachAgentRunner(activeRouter, dispatcher);
+    }
+
+    private void attachAgentRunner(AgentApiRouter activeRouter, AgentMainThreadDispatcher dispatcher) {
+        AiSessionStore store = new AiSessionStore(agentDataDir());
+        AgentInProcessClient client = new AgentInProcessClient(activeRouter, dispatcher, commandLog);
+        agentRunner = new AgentRunner(store, client, new AiProxyClient());
+        chatDialog = null;
     }
 
     private void ensureRoutesRegistered() {
