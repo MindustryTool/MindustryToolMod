@@ -139,7 +139,7 @@ public final class BuildRoutes implements AgentRouteModule {
                 .summary("Read compact mlog guide: syntax, live limits, instructions, constraints, and debug steps")
                 .params(
                         AgentApiParam.query("section", "string", "overview",
-                                "overview, basics, instructions, world, constraints, debug, or all"),
+                                "overview, basics, blocks, instructions, world, constraints, debug, or all"),
                         AgentApiParam.query("instruction", "string",
                                 "Specific opcode name for notes, live enums, and example"),
                         AgentApiParam.query("privileged", "boolean", "false",

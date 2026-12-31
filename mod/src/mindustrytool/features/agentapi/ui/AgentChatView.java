@@ -4,7 +4,10 @@ import static solim.UI.*;
 
 import arc.Core;
 import arc.graphics.Color;
+import arc.input.KeyCode;
 import arc.scene.Element;
+import arc.scene.event.InputEvent;
+import arc.scene.event.InputListener;
 import arc.scene.ui.ScrollPane;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -29,14 +32,19 @@ import solim.reactive.Signal;
 
 public class AgentChatView extends Component {
 
+    private static final float NEAR_BOTTOM_THRESHOLD = unit(30f);
+
     private final AgentApiFeature feature;
     private final AgentRunner runner;
     private final Signal<String> draft = Signal.of("");
     private final Signal<Boolean> loggedIn = Signal.of(false);
     private final Signal<Boolean> summaryExpanded = Signal.of(false);
-    private final Signal<Boolean> pinnedToBottom = Signal.of(true);
 
     private Scroll chatScroll;
+    private boolean pinnedToBottom = true;
+    private boolean forceScrollNext;
+    private boolean pendingInitialScroll = true;
+    private int lastMessageCount;
 
     public AgentChatView(AgentApiFeature feature, AgentRunner runner) {
         this.feature = feature;
@@ -51,6 +59,7 @@ public class AgentChatView extends Component {
     @Override
     protected Element build() {
         Readable<Boolean> isRunning = runner.running();
+        Readable<Boolean> isStopping = runner.stopping();
         Readable<String> statusLabel = computed(() -> formatStatus(runner.status().get(), runner.currentStep().get()));
         Readable<Integer> contextPercent = runner.contextChars().map(chars -> {
             int value = chars != null ? chars : 0;
@@ -126,17 +135,25 @@ public class AgentChatView extends Component {
 
             chatScroll = scroll()
                     .props(grow(), scrollX(false))
-                    .onReachBottom(40f, () -> pinnedToBottom.set(true));
+                    .onReachBottom(NEAR_BOTTOM_THRESHOLD, () -> pinnedToBottom = true);
 
             if (chatScroll.pane() != null) {
-                chatScroll.pane().addListener(event -> {
-                    ScrollPane pane = chatScroll.pane();
-                    if (pane.getMaxY() > 40f && pane.getMaxY() - pane.getScrollY() > 60f) {
-                        if (Boolean.TRUE.equals(pinnedToBottom.peek())) {
-                            pinnedToBottom.set(false);
-                        }
+                chatScroll.pane().addListener(new InputListener() {
+                    @Override
+                    public boolean scrolled(InputEvent event, float x, float y, float amountX, float amountY) {
+                        schedulePinnedSync();
+                        return false;
                     }
-                    return false;
+
+                    @Override
+                    public void touchDragged(InputEvent event, float x, float y, int pointer) {
+                        schedulePinnedSync();
+                    }
+
+                    @Override
+                    public void touchUp(InputEvent event, float x, float y, int pointer, KeyCode button) {
+                        schedulePinnedSync();
+                    }
                 });
             }
 
@@ -155,6 +172,30 @@ public class AgentChatView extends Component {
                         .items(this::messageCard);
             });
 
+            Effect.of(() -> {
+                List<AiChatMessage> current = messageList.get();
+                int count = current != null ? current.size() : 0;
+                if (count == 0) {
+                    pinnedToBottom = true;
+                    forceScrollNext = false;
+                    lastMessageCount = 0;
+                    return;
+                }
+                if (pendingInitialScroll) {
+                    pendingInitialScroll = false;
+                    pinnedToBottom = true;
+                    lastMessageCount = count;
+                    scrollToBottom();
+                    return;
+                }
+                if (count > lastMessageCount && (forceScrollNext || pinnedToBottom)) {
+                    forceScrollNext = false;
+                    pinnedToBottom = true;
+                    scrollToBottom();
+                }
+                lastMessageCount = count;
+            });
+
             when(hasPendingQuestion).props(growX()).thenDo(() -> {
                 PendingQuestion pending = runner.pendingQuestion().peek();
                 if (pending != null) {
@@ -162,30 +203,42 @@ public class AgentChatView extends Component {
                 }
             });
 
+            Runnable submitDraft = () -> {
+                if (!Boolean.TRUE.equals(canSend.peek())) {
+                    return;
+                }
+                String text = draft.peek().trim();
+                if (!text.isEmpty()) {
+                    draft.set("");
+                    pinnedToBottom = true;
+                    forceScrollNext = true;
+                    runner.send(text);
+                    scrollToBottom();
+                }
+            };
+
             SettingCard.card().children(() -> {
                 row().props(growX(), center(), gap(unit(1.5f))).children(() -> {
                     textField(draft)
+                            .onEnter(submitDraft)
                             .props(growX(), height(unit(11)), prefHeight(unit(11)),
                                     disabled(isRunning));
 
                     when(isRunning).thenDo(() -> {
-                        button(Core.bundle.get("feature.agent-api.chat.button.stop"), runner::stop)
+                        button(isStopping.map(s -> Boolean.TRUE.equals(s)
+                                ? Core.bundle.get("feature.agent-api.chat.status.stopping")
+                                : Core.bundle.get("feature.agent-api.chat.button.stop")),
+                                runner::stop)
                                 .props(style(WebStyles.dangerText()), height(unit(11)), prefHeight(unit(11)),
-                                        paddingX(unit(2.5f)));
+                                        paddingX(unit(2.5f)),
+                                        disabled(isStopping));
                     });
 
                     when(isRunning.map(r -> !Boolean.TRUE.equals(r))).thenDo(() -> {
-                        button(Core.bundle.get("feature.agent-api.chat.button.send"), () -> {
-                            String text = draft.peek().trim();
-                            if (!text.isEmpty()) {
-                                draft.set("");
-                                pinnedToBottom.set(true);
-                                runner.send(text);
-                                scrollToBottom();
-                            }
-                        }).props(style(WebStyles.primaryText()), height(unit(11)), prefHeight(unit(11)),
-                                paddingX(unit(2.5f)),
-                                disabled(canSend.map(ok -> !Boolean.TRUE.equals(ok))));
+                        button(Core.bundle.get("feature.agent-api.chat.button.send"), submitDraft)
+                                .props(style(WebStyles.primaryText()), height(unit(11)), prefHeight(unit(11)),
+                                        paddingX(unit(2.5f)),
+                                        disabled(canSend.map(ok -> !Boolean.TRUE.equals(ok))));
                     });
                 });
             });
@@ -486,6 +539,9 @@ public class AgentChatView extends Component {
         if ("summarizing".equals(raw)) {
             return Core.bundle.get("feature.agent-api.chat.status.summarizing");
         }
+        if ("stopping".equals(raw)) {
+            return Core.bundle.get("feature.agent-api.chat.status.stopping");
+        }
         if ("stopped".equals(raw)) {
             return Core.bundle.get("feature.agent-api.chat.status.stopped");
         }
@@ -527,10 +583,27 @@ public class AgentChatView extends Component {
         });
     }
 
-    private void scrollToBottom() {
+    private void schedulePinnedSync() {
+        if (Core.app == null) {
+            return;
+        }
         Core.app.post(() -> {
             if (chatScroll != null && chatScroll.pane() != null) {
                 ScrollPane pane = chatScroll.pane();
+                pinnedToBottom = pane.getMaxY() <= NEAR_BOTTOM_THRESHOLD
+                        || pane.getMaxY() - pane.getScrollY() <= NEAR_BOTTOM_THRESHOLD;
+            }
+        });
+    }
+
+    private void scrollToBottom() {
+        if (Core.app == null) {
+            return;
+        }
+        Core.app.post(() -> {
+            if (chatScroll != null && chatScroll.pane() != null) {
+                ScrollPane pane = chatScroll.pane();
+                chatScroll.content().invalidateHierarchy();
                 pane.layout();
                 pane.setScrollYForce(pane.getMaxY());
                 pane.updateVisualScroll();

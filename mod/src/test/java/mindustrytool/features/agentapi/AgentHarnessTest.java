@@ -467,6 +467,42 @@ class AgentHarnessTest extends ArcTestEnv {
         assertTrue(System.currentTimeMillis() - start < 1000L);
     }
 
+    @Test
+    void runnerInterruptsBlockedWorkerOnStopAndSetsStoppingIndicator() throws Exception {
+        AgentApiRouter router = new AgentApiRouter();
+        AiSessionStore store = new AiSessionStore(new File(tempDir, "stop-interrupt"));
+        AgentCommandLog log = new AgentCommandLog(new File(tempDir, "stop-interrupt"));
+        AgentInProcessClient tools = new AgentInProcessClient(router, new AgentMainThreadDispatcher(), log);
+
+        AtomicBoolean started = new AtomicBoolean(false);
+        AiProxyClient blockingProxy = new AiProxyClient(requestJson -> {
+            started.set(true);
+            try {
+                Thread.sleep(10_000L);
+                return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"too late\"}}]}";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AiProxyClient.ProxyException(0, "Interrupted while waiting for AI response");
+            }
+        });
+
+        AgentRunner runner = new AgentRunner(store, tools, blockingProxy);
+        runner.send("Wait forever");
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (!started.get() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10L);
+        }
+        assertTrue(started.get());
+
+        long stopStart = System.currentTimeMillis();
+        runner.stop();
+        runner.awaitIdleForTest();
+        assertTrue(System.currentTimeMillis() - stopStart < 2000L);
+        assertFalse(Boolean.TRUE.equals(runner.running().peek()));
+        assertFalse(Boolean.TRUE.equals(runner.stopping().peek()));
+        assertEquals("stopped", runner.status().peek());
+    }
+
     private static byte[] fakePng(int width, int height) {
         byte[] bytes = new byte[24];
         bytes[0] = (byte) 0x89;

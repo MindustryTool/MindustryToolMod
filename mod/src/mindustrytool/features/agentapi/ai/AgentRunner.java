@@ -14,7 +14,7 @@ import solim.reactive.Signal;
 
 public final class AgentRunner {
 
-    public static final int MAX_STEPS = 100;
+    public static final int MAX_STEPS = 200;
     private static final int MAIN_MAX_TOKENS = 8192;
     private static final int SUMMARY_MAX_TOKENS = 1024;
     private static final double MAIN_TEMPERATURE = 0.2;
@@ -28,6 +28,7 @@ public final class AgentRunner {
     private final Signal<String> summary = Signal.of("");
     private final Signal<Integer> contextChars = Signal.of(0);
     private final Signal<Boolean> running = Signal.of(false);
+    private final Signal<Boolean> stopping = Signal.of(false);
     private final Signal<Integer> currentStep = Signal.of(0);
     private final Signal<String> status = Signal.of("");
     private final Signal<String> lastError = Signal.of("");
@@ -62,6 +63,10 @@ public final class AgentRunner {
 
     public Readable<Boolean> running() {
         return running;
+    }
+
+    public Readable<Boolean> stopping() {
+        return stopping;
     }
 
     public Readable<Integer> currentStep() {
@@ -107,14 +112,28 @@ public final class AgentRunner {
     }
 
     public void stop() {
+        if (!Boolean.TRUE.equals(running.peek())) {
+            return;
+        }
         cancelled = true;
         cancelActiveQuestion();
-        setStatus("stopped");
+        Thread active = worker;
+        if (active != null) {
+            active.interrupt();
+        }
+        postUi(() -> {
+            stopping.set(true);
+            status.set("stopping");
+        });
     }
 
     public void clearSession() {
         cancelled = true;
         cancelActiveQuestion();
+        Thread active = worker;
+        if (active != null) {
+            active.interrupt();
+        }
         store.clear();
         postUi(() -> {
             messages.set(new ArrayList<>());
@@ -122,6 +141,7 @@ public final class AgentRunner {
             contextChars.set(0);
             lastError.set("");
             currentStep.set(0);
+            stopping.set(false);
             status.set("");
         });
     }
@@ -147,6 +167,7 @@ public final class AgentRunner {
         visionDisabledForTurn = false;
         postUi(() -> {
             running.set(true);
+            stopping.set(false);
             currentStep.set(0);
             lastError.set("");
             status.set("thinking");
@@ -282,7 +303,11 @@ public final class AgentRunner {
                 status.set("error");
             });
         } finally {
-            postUi(() -> running.set(false));
+            worker = null;
+            postUi(() -> {
+                running.set(false);
+                stopping.set(false);
+            });
         }
     }
 

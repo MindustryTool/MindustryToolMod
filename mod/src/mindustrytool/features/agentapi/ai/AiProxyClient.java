@@ -272,6 +272,9 @@ public final class AiProxyClient {
                         .sendAsync()
                         .get()
                         .body();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ProxyException(0, "Interrupted while waiting for AI response");
             } catch (Exception e) {
                 Throwable cause = e.getCause() != null ? e.getCause() : e;
                 if (cause instanceof HttpException) {

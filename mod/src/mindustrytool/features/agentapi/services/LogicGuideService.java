@@ -18,9 +18,16 @@ import mindustry.logic.LUnitControl;
 import mindustry.logic.LogicOp;
 import mindustry.logic.RadarSort;
 import mindustry.logic.RadarTarget;
+import mindustry.type.ItemStack;
 import mindustry.world.Block;
+import mindustry.world.blocks.logic.CanvasBlock;
 import mindustry.world.blocks.logic.LogicBlock;
+import mindustry.world.blocks.logic.LogicDisplay;
 import mindustry.world.blocks.logic.LogicDisplay.GraphicsType;
+import mindustry.world.blocks.logic.MemoryBlock;
+import mindustry.world.blocks.logic.MessageBlock;
+import mindustry.world.blocks.logic.SwitchBlock;
+import mindustry.world.blocks.logic.TileableLogicDisplay;
 import mindustrytool.features.agentapi.server.AgentApiException;
 
 public final class LogicGuideService {
@@ -93,17 +100,25 @@ public final class LogicGuideService {
             out.put("basics", BASICS);
             out.put("constraints", CONSTRAINTS);
             out.put("debug", DEBUG_STEPS);
+            List<Map<String, Object>> blocks = liveLogicBlocks(false);
+            if (!blocks.isEmpty()) {
+                out.put("blocks", blocks);
+            }
             out.put("instructions", compactSyntaxMap(false));
             if (includePrivileged) {
                 out.put("worldInstructions", compactSyntaxMap(true));
             } else {
                 out.put("worldOps", privilegedNames());
             }
-            out.put("tip", "Pass ?instruction=<name> for full notes, live enums, and example; ?section=world or ?privileged=true for world-processor ops.");
+            out.put("tip", "Pass ?instruction=<name> for full notes/enums/example; ?section=blocks for full build costs & power; ?section=world or ?privileged=true for world-processor ops.");
             return out;
         }
         if ("basics".equals(section)) {
             out.put("basics", BASICS);
+            return out;
+        }
+        if ("blocks".equals(section)) {
+            out.put("blocks", liveLogicBlocks(true));
             return out;
         }
         if ("constraints".equals(section)) {
@@ -131,6 +146,7 @@ public final class LogicGuideService {
         if ("all".equals(section)) {
             out.put("limits", liveLimits());
             out.put("basics", BASICS);
+            out.put("blocks", liveLogicBlocks(true));
             out.put("constraints", CONSTRAINTS);
             out.put("debug", DEBUG_STEPS);
             out.put("instructions", compactSyntaxMap(false));
@@ -138,7 +154,7 @@ public final class LogicGuideService {
             return out;
         }
         throw AgentApiException.badRequest(
-                "Invalid section '" + section + "'. Valid: overview, basics, instructions, world, constraints, debug, all");
+                "Invalid section '" + section + "'. Valid: overview, basics, blocks, instructions, world, constraints, debug, all");
     }
 
     private static Map<String, Object> singleInstruction(String name) {
@@ -188,6 +204,76 @@ public final class LogicGuideService {
             }
         }
         return ipt;
+    }
+
+    private static List<Map<String, Object>> liveLogicBlocks(boolean includeCosts) {
+        List<Map<String, Object>> list = new ArrayList<>();
+        if (Vars.content == null || Vars.content.blocks() == null) {
+            return list;
+        }
+        for (Block block : Vars.content.blocks()) {
+            if (!isLogicBlock(block)) {
+                continue;
+            }
+            Map<String, Object> info = new LinkedHashMap<>();
+            info.put("name", block.name);
+            info.put("size", block.size + "x" + block.size);
+            if (block.privileged) {
+                info.put("privileged", true);
+            }
+            if (block instanceof LogicBlock) {
+                LogicBlock logic = (LogicBlock) block;
+                info.put("ipt", logic.instructionsPerTick);
+                info.put("rangeTiles", Math.round(logic.range / 8f));
+                if (includeCosts && logic.maxInstructionsPerTick > logic.instructionsPerTick) {
+                    info.put("maxIpt", logic.maxInstructionsPerTick);
+                }
+            } else if (block instanceof TileableLogicDisplay) {
+                TileableLogicDisplay tileable = (TileableLogicDisplay) block;
+                info.put("displayPx", tileable.displaySize);
+                info.put("maxMerge", tileable.maxDisplayDimensions);
+            } else if (block instanceof LogicDisplay) {
+                LogicDisplay display = (LogicDisplay) block;
+                info.put("displayPx", display.displaySize);
+            } else if (block instanceof MemoryBlock) {
+                info.put("capacity", ((MemoryBlock) block).memoryCapacity);
+            } else if (block instanceof MessageBlock) {
+                info.put("maxChars", ((MessageBlock) block).maxTextLength);
+            }
+            if (includeCosts) {
+                if (block.hasPower && block.consPower != null && block.consPower.usage > 0f) {
+                    info.put("powerPerSec", Math.round(block.consPower.usage * 60f * 10f) / 10f);
+                }
+                if (block.requirements != null && block.requirements.length > 0) {
+                    info.put("cost", formatCost(block.requirements));
+                }
+            }
+            list.add(info);
+        }
+        return list;
+    }
+
+    private static boolean isLogicBlock(Block block) {
+        return block instanceof LogicBlock
+                || block instanceof LogicDisplay
+                || block instanceof MemoryBlock
+                || block instanceof MessageBlock
+                || block instanceof SwitchBlock
+                || block instanceof CanvasBlock;
+    }
+
+    private static String formatCost(ItemStack[] stacks) {
+        StringBuilder sb = new StringBuilder();
+        for (ItemStack stack : stacks) {
+            if (stack == null || stack.item == null) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(stack.item.name).append(':').append(stack.amount);
+        }
+        return sb.toString();
     }
 
     private static Map<String, Object> liveEnumsFor(String name) {

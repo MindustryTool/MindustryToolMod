@@ -46,5 +46,6 @@ class LogicGuideServiceTest extends ArcTestEnv {
 
         assertThrows(AgentApiException.class, () -> LogicGuideService.query(null, "doesnotexist", false));
         assertThrows(AgentApiException.class, () -> LogicGuideService.query("badsection", null, false));
+        assertTrue(LogicGuideService.query("blocks", null, false).containsKey("blocks"));
     }
 }
