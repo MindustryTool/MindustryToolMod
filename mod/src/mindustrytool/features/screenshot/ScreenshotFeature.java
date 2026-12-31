@@ -24,7 +24,7 @@ public class ScreenshotFeature extends Feature {
     private @Nullable ScreenshotSettingsDialog settingsDialog;
 
     public ScreenshotFeature() {
-        this(new ScreenshotService());
+        this(ScreenshotService.getInstance());
     }
 
     ScreenshotFeature(ScreenshotService service) {

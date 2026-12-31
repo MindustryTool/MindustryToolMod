@@ -2,11 +2,6 @@ package mindustrytool;
 
 import arc.Core;
 import arc.Events;
-import arc.scene.ui.layout.Cell;
-import arc.scene.ui.layout.Scl;
-import arc.scene.ui.layout.Table;
-import arc.struct.Seq;
-import arc.util.Reflect;
 import mindustry.Vars;
 import mindustry.editor.MapResizeDialog;
 import mindustry.game.EventType.ClientLoadEvent;
@@ -14,7 +9,9 @@ import mindustry.mod.Mod;
 import mindustry.mod.Mods.LoadedMod;
 import mindustrytool.components.FileIcon;
 import mindustrytool.components.RequestVideoLoader;
+import mindustrytool.ui.PauseMenuLayout;
 import mindustrytool.features.FeatureManager;
+import mindustrytool.features.agentapi.AgentApiFeature;
 import mindustrytool.features.armycontrol.ArmyControlFeature;
 import mindustrytool.features.autoplay.AutoplayFeature;
 import mindustrytool.features.background.BackgroundFeature;
@@ -138,7 +135,8 @@ public class Main extends Mod {
                 new GriefAlertFeature(),
                 new QuickRotateFeature(),
                 new MapRulesFeature(),
-                new ArmyControlFeature());
+                new ArmyControlFeature(),
+                new AgentApiFeature());
 
         Events.on(ClientLoadEvent.class, event -> {
             registerMindustryToolButton();
@@ -178,6 +176,7 @@ public class Main extends Mod {
             return;
         }
 
+        PauseMenuLayout.registerResizeListener();
         Vars.ui.paused.shown(this::ensurePauseMenuButton);
     }
 
@@ -186,44 +185,12 @@ public class Main extends Mod {
             return;
         }
 
-        Table root = Vars.ui.paused.cont;
-        if (root.find(PAUSE_MENU_BUTTON_NAME) != null) {
-            return;
-        }
-
-        // Arc's Table.getCells() is declared as Seq<Cell>, with a raw Cell argument
-        // that cannot be recovered from that API.
-        @SuppressWarnings("rawtypes")
-        Seq<Cell> cells = root.getCells();
-        if (cells.isEmpty()) {
-            return;
-        }
-
-        boolean hasColspan2 = cells.size >= 2
-                && Reflect.<Integer>get(cells.get(cells.size - 2), "colspan") == 2;
-        float buttonWidth = Math.min(Core.graphics.getWidth() / Scl.scl() * 0.9f, 450f);
-        String label = Core.bundle.get("menu.mindustry-tool");
-
-        Cell<?> addedCell;
-        root.row();
-        if (Vars.mobile) {
-            addedCell = root.buttonRow(label, FileIcon.of("mindustrytool.png"), this::showFeatureSettings);
-        } else if (hasColspan2) {
-            addedCell = root.button(label, FileIcon.of("mindustrytool.png"), this::showFeatureSettings)
-                    .colspan(2)
-                    .width(buttonWidth);
-        } else {
-            addedCell = root.button(label, FileIcon.of("mindustrytool.png"), this::showFeatureSettings);
-        }
-        root.row();
-
-        if (addedCell != null && addedCell.get() != null) {
-            addedCell.get().name = PAUSE_MENU_BUTTON_NAME;
-        }
-
-        if (cells.size >= 2) {
-            cells.swap(cells.size - 1, cells.size - 2);
-        }
+        PauseMenuLayout.addButton(
+                Vars.ui.paused.cont,
+                PAUSE_MENU_BUTTON_NAME,
+                Core.bundle.get("menu.mindustry-tool"),
+                FileIcon.of("mindustrytool.png"),
+                this::showFeatureSettings);
     }
 
     private void showFeatureSettings() {

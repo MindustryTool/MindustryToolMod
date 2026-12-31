@@ -42,6 +42,7 @@ public final class Request {
     });
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+    public static final String DEFAULT_USER_AGENT = "MindustryToolMod (+https://github.com/MindustryTool/MindustryToolMod)";
 
     private final String baseUrl;
     private final Duration timeout;
@@ -423,8 +424,15 @@ public final class Request {
 
             conn.setInstanceFollowRedirects(true);
 
+            boolean hasUserAgent = false;
             for (Map.Entry<String, String> header : headers.entrySet()) {
+                if ("user-agent".equalsIgnoreCase(header.getKey())) {
+                    hasUserAgent = true;
+                }
                 conn.setRequestProperty(header.getKey(), header.getValue());
+            }
+            if (!hasUserAgent) {
+                conn.setRequestProperty("User-Agent", DEFAULT_USER_AGENT);
             }
 
             byte[] payload = bodyBytes;
