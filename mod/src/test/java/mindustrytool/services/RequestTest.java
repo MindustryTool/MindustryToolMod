@@ -220,6 +220,18 @@ class RequestTest extends ArcTestEnv {
 				}
 			}
 		});
+		server.createContext("/test-user-agent", new HttpHandler() {
+			@Override
+			public void handle(HttpExchange exchange) throws IOException {
+				String ua = exchange.getRequestHeaders().getFirst("User-Agent");
+				byte[] response = (ua != null ? ua : "").getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "text/plain");
+				exchange.sendResponseHeaders(200, response.length);
+				try (OutputStream os = exchange.getResponseBody()) {
+					os.write(response);
+				}
+			}
+		});
 		server.setExecutor(null);
 		server.start();
 		serverPort = server.getAddress().getPort();
@@ -704,5 +716,23 @@ class RequestTest extends ArcTestEnv {
 		DefaultRetryStrategy postStrategy = strategy.withRetryPost(true);
 		assertTrue(postStrategy.retryPost());
 		assertEquals(Duration.ofMillis(200), postStrategy.nextRetryDelay(1, "POST", serverErr));
+	}
+
+	@Test
+	void testDefaultUserAgentAndOverride() throws Exception {
+		Request client = Request.builder()
+				.baseUrl("http://127.0.0.1:" + serverPort)
+				.build();
+
+		Request.Response<String> defaultRes = client.get("/test-user-agent").sendAsync().get();
+		assertEquals(200, defaultRes.statusCode());
+		assertEquals(Request.DEFAULT_USER_AGENT, defaultRes.body());
+
+		Request.Response<String> overrideRes = client.get("/test-user-agent")
+				.header("user-agent", "CustomAgent/1.0")
+				.sendAsync()
+				.get();
+		assertEquals(200, overrideRes.statusCode());
+		assertEquals("CustomAgent/1.0", overrideRes.body());
 	}
 }

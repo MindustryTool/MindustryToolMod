@@ -11,6 +11,7 @@ import mindustrytool.components.FileIcon;
 import mindustrytool.components.RequestVideoLoader;
 import mindustrytool.ui.PauseMenuLayout;
 import mindustrytool.features.FeatureManager;
+import mindustrytool.features.agentapi.AgentApiFeature;
 import mindustrytool.features.armycontrol.ArmyControlFeature;
 import mindustrytool.features.autoplay.AutoplayFeature;
 import mindustrytool.features.background.BackgroundFeature;
@@ -134,7 +135,8 @@ public class Main extends Mod {
                 new GriefAlertFeature(),
                 new QuickRotateFeature(),
                 new MapRulesFeature(),
-                new ArmyControlFeature());
+                new ArmyControlFeature(),
+                new AgentApiFeature());
 
         Events.on(ClientLoadEvent.class, event -> {
             registerMindustryToolButton();
