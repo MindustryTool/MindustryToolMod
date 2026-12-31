@@ -111,7 +111,7 @@ class AgentHttpServerTest extends ArcTestEnv {
         assertFalse(json.path("ok").asBoolean());
         assertEquals("unauthorized", json.path("error").path("code").asText());
 
-        List<AgentLogEntry> entries = commandLog.snapshot(10, 0L);
+        List<AgentLogEntry> entries = awaitLogEntries(1);
         assertEquals(1, entries.size());
         assertEquals(401, entries.get(0).status());
         assertFalse(entries.get(0).path().contains(TOKEN));
@@ -206,7 +206,7 @@ class AgentHttpServerTest extends ArcTestEnv {
                 + "Host: 127.0.0.1\r\n"
                 + "\r\n");
         assertEquals(200, allowed.status);
-        List<AgentLogEntry> entries = commandLog.snapshot(10, 0L);
+        List<AgentLogEntry> entries = awaitLogEntries(1);
         assertFalse(entries.get(0).path().contains(TOKEN));
         assertFalse(entries.get(0).argsSummary().contains(TOKEN));
         assertFalse(entries.get(0).responsePreview().contains(TOKEN));
@@ -244,6 +244,38 @@ class AgentHttpServerTest extends ArcTestEnv {
             assertEquals("pong", json.path("data").asText());
         } finally {
             restarted.stop();
+        }
+    }
+
+    private List<AgentLogEntry> awaitLogEntries(int expectedCount) throws InterruptedException {
+        Object monitor = new Object();
+        AgentCommandLog.Listener listener = new AgentCommandLog.Listener() {
+            @Override
+            public void onEntry(AgentLogEntry entry) {
+                synchronized (monitor) {
+                    monitor.notifyAll();
+                }
+            }
+
+            @Override
+            public void onCleared() {
+            }
+        };
+        commandLog.addListener(listener);
+        try {
+            long deadline = System.currentTimeMillis() + 2000L;
+            synchronized (monitor) {
+                while (commandLog.size() < expectedCount) {
+                    long remaining = deadline - System.currentTimeMillis();
+                    if (remaining <= 0L) {
+                        break;
+                    }
+                    monitor.wait(remaining);
+                }
+            }
+            return commandLog.snapshot(10, 0L);
+        } finally {
+            commandLog.removeListener(listener);
         }
     }
 
