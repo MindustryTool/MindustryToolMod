@@ -1,6 +1,5 @@
 package mindustrytool.features.agentapi.services;
 
-import arc.math.geom.Point2;
 import arc.struct.Seq;
 import arc.util.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
