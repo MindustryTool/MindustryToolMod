@@ -3,6 +3,8 @@ package mindustrytool.services;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -179,6 +181,23 @@ public final class Request {
 
         public static BodyHandler<byte[]> ofByteArray() {
             return Request::readAllBytes;
+        }
+
+        public static BodyHandler<File> ofFile(File target) {
+            return stream -> {
+                File parent = target.getParentFile();
+                if (parent != null && !parent.exists()) {
+                    parent.mkdirs();
+                }
+                byte[] buffer = new byte[8192];
+                try (OutputStream out = new FileOutputStream(target)) {
+                    int read;
+                    while ((read = stream.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                    }
+                }
+                return target;
+            };
         }
 
         public static BodyHandler<Stream<String>> ofLines() {

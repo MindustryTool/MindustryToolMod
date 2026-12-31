@@ -238,8 +238,8 @@ public class AgentApiFeature extends Feature {
     }
 
     private boolean startServer() {
-        if (Vars.mobile || Vars.headless) {
-            failStart("feature.agent-api.error.desktop-only", null);
+        if (Vars.headless) {
+            failStart("feature.agent-api.error.headless-unsupported", null);
             return false;
         }
 
