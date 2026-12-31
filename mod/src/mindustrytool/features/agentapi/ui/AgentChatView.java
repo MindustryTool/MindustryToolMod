@@ -23,6 +23,7 @@ import mindustrytool.features.agentapi.ai.PendingQuestion;
 import mindustrytool.services.auth.MindustryAuthProvider;
 import solim.core.Component;
 import solim.layout.Scroll;
+import solim.reactive.Effect;
 import solim.reactive.Readable;
 import solim.reactive.Signal;
 
@@ -322,6 +323,13 @@ public class AgentChatView extends Component {
     private Component questionWizardCard(PendingQuestion pending) {
         int total = pending.items.size();
         Signal<Integer> stepIndex = Signal.of(0);
+        Signal<Float> bodyHeight = Signal.of(unit(35f));
+        Readable<Float> safeMaxHeight = dvh(48f).map(h -> Math.max(unit(45f), h != null ? h : unit(70f)));
+        Readable<Float> targetScrollHeight = computed(() -> {
+            float measured = bodyHeight.get() != null ? bodyHeight.get() : unit(35f);
+            float cap = safeMaxHeight.get() != null ? safeMaxHeight.get() : unit(70f);
+            return Math.min(Math.max(measured, unit(20f)), cap);
+        });
         List<Signal<Set<String>>> selections = new ArrayList<>();
         List<Signal<String>> customInputs = new ArrayList<>();
         for (int i = 0; i < total; i++) {
@@ -339,7 +347,15 @@ public class AgentChatView extends Component {
                         .props(style(WebStyles.ghost()), height(unit(9)), prefHeight(unit(9)), paddingX(unit(2f)));
             });
 
-            scroll().props(growX(), maxHeight(unit(70)), scrollX(false)).children(() -> {
+            Scroll questionScroll = scroll()
+                    .props(
+                            growX(),
+                            height(targetScrollHeight),
+                            prefHeight(targetScrollHeight),
+                            maxHeight(safeMaxHeight),
+                            scrollX(false));
+
+            questionScroll.children(() -> {
                 for (int i = 0; i < total; i++) {
                     final int idx = i;
                     PendingQuestion.Item item = pending.items.get(i);
@@ -399,6 +415,13 @@ public class AgentChatView extends Component {
                 }
             });
 
+            Readable<Float> viewportWidth = dvw(100f);
+            Effect.of(() -> {
+                stepIndex.get();
+                viewportWidth.get();
+                measureQuestionHeight(questionScroll, bodyHeight, true);
+            });
+
             row().props(growX(), center(), gap(unit(1.5f))).children(() -> {
                 button(Core.bundle.get("feature.agent-api.chat.question.back"), () -> {
                     int current = stepIndex.peek() != null ? stepIndex.peek() : 0;
@@ -454,6 +477,12 @@ public class AgentChatView extends Component {
         if ("waiting-input".equals(raw)) {
             return Core.bundle.get("feature.agent-api.chat.status.waiting-input");
         }
+        if (raw != null && raw.startsWith("retrying:")) {
+            String[] parts = raw.split(":");
+            if (parts.length == 4) {
+                return Core.bundle.format("feature.agent-api.chat.status.retrying", parts[1], parts[2], parts[3]);
+            }
+        }
         if ("summarizing".equals(raw)) {
             return Core.bundle.get("feature.agent-api.chat.status.summarizing");
         }
@@ -467,6 +496,35 @@ public class AgentChatView extends Component {
             return Core.bundle.format("feature.agent-api.chat.status.tool", raw.substring(5));
         }
         return Core.bundle.get("feature.agent-api.chat.status.idle");
+    }
+
+    private void measureQuestionHeight(Scroll questionScroll, Signal<Float> bodyHeight, boolean allowRetry) {
+        if (Core.app == null) {
+            return;
+        }
+        Core.app.post(() -> {
+            ScrollPane pane = questionScroll.pane();
+            if (pane == null) {
+                return;
+            }
+            float availableWidth = questionScroll.outer().getWidth();
+            if (availableWidth <= 1f) {
+                if (allowRetry) {
+                    measureQuestionHeight(questionScroll, bodyHeight, false);
+                }
+                return;
+            }
+            questionScroll.content().setWidth(availableWidth);
+            questionScroll.content().invalidateHierarchy();
+            pane.layout();
+            float measured = questionScroll.content().getPrefHeight() + unit(3f);
+            float current = bodyHeight.peek() != null ? bodyHeight.peek() : 0f;
+            if (Math.abs(measured - current) > 1f) {
+                bodyHeight.set(measured);
+            }
+            pane.setScrollYForce(0f);
+            pane.updateVisualScroll();
+        });
     }
 
     private void scrollToBottom() {

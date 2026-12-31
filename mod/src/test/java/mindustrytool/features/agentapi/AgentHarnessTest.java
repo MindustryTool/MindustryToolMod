@@ -403,6 +403,70 @@ class AgentHarnessTest extends ArcTestEnv {
         assertEquals("Proceeding.", skipStore.snapshot().get(skipStore.snapshot().size() - 1).content);
     }
 
+    @Test
+    void proxyClientRetriesTransientErrorsWithBackoffAndStopsOnClientErrors() throws Exception {
+        AtomicInteger attempts = new AtomicInteger(0);
+        List<Integer> retryCallbacks = new ArrayList<>();
+        AiProxyClient retryProxy = new AiProxyClient(requestJson -> {
+            int n = attempts.incrementAndGet();
+            if (n <= 2) {
+                throw new AiProxyClient.ProxyException(n == 1 ? 429 : 503, "Temporary error");
+            }
+            return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"recovered\"}}]}";
+        }, 3, 5L);
+
+        AiProxyClient.ProxyResponse ok = retryProxy.complete(
+                AgentApiJson.nodes().arrayNode(),
+                null,
+                128,
+                0.2,
+                () -> false,
+                (attempt, max, delayMs, err) -> retryCallbacks.add(attempt));
+        assertEquals("recovered", ok.content);
+        assertEquals(3, attempts.get());
+        assertEquals(2, retryCallbacks.size());
+
+        AtomicInteger clientAttempts = new AtomicInteger(0);
+        AiProxyClient noRetry400 = new AiProxyClient(requestJson -> {
+            clientAttempts.incrementAndGet();
+            throw new AiProxyClient.ProxyException(400, "Bad request");
+        }, 3, 5L);
+        boolean threw400 = false;
+        try {
+            noRetry400.complete(AgentApiJson.nodes().arrayNode(), null, 128, 0.2);
+        } catch (AiProxyClient.ProxyException e) {
+            threw400 = true;
+            assertEquals(400, e.statusCode);
+            assertTrue(e.details.contains("Attempts: 1/4"));
+        }
+        assertTrue(threw400);
+        assertEquals(1, clientAttempts.get());
+
+        AtomicInteger cancelAttempts = new AtomicInteger(0);
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        AiProxyClient cancelProxy = new AiProxyClient(requestJson -> {
+            cancelAttempts.incrementAndGet();
+            throw new AiProxyClient.ProxyException(502, "Gateway down");
+        }, 3, 2000L);
+        boolean threwCancel = false;
+        long start = System.currentTimeMillis();
+        try {
+            cancelProxy.complete(
+                    AgentApiJson.nodes().arrayNode(),
+                    null,
+                    128,
+                    0.2,
+                    cancelFlag::get,
+                    (attempt, max, delayMs, err) -> cancelFlag.set(true));
+        } catch (AiProxyClient.ProxyException e) {
+            threwCancel = true;
+            assertTrue(e.getMessage().contains("Cancelled"));
+        }
+        assertTrue(threwCancel);
+        assertEquals(1, cancelAttempts.get());
+        assertTrue(System.currentTimeMillis() - start < 1000L);
+    }
+
     private static byte[] fakePng(int width, int height) {
         byte[] bytes = new byte[24];
         bytes[0] = (byte) 0x89;

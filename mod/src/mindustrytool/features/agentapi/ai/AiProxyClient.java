@@ -1,5 +1,6 @@
 package mindustrytool.features.agentapi.ai;
 
+import arc.func.Boolp;
 import arc.util.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -9,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 import mindustrytool.Config;
 import mindustrytool.features.agentapi.server.AgentApiJson;
 import mindustrytool.services.HttpException;
@@ -16,6 +18,14 @@ import mindustrytool.services.Request;
 import mindustrytool.services.auth.MindustryAuthProvider;
 
 public final class AiProxyClient {
+
+    public static final int DEFAULT_MAX_RETRIES = 10;
+    public static final long DEFAULT_BASE_BACKOFF_MS = 1000L;
+    public static final long MAX_BACKOFF_MS = 8000L;
+
+    public interface RetryListener {
+        void onRetry(int attempt, int maxRetries, long delayMs, ProxyException error);
+    }
 
     public static final class ProxyResponse {
         public final String content;
@@ -58,6 +68,11 @@ public final class AiProxyClient {
             return lower.contains("image") || lower.contains("vision") || lower.contains("multimodal")
                     || lower.contains("modality") || lower.contains("content");
         }
+
+        public boolean isRetryable() {
+            return statusCode == 0 || statusCode == 408 || statusCode == 429
+                    || statusCode == 500 || statusCode == 502 || statusCode == 503 || statusCode == 504;
+        }
     }
 
     public interface Transport {
@@ -65,16 +80,35 @@ public final class AiProxyClient {
     }
 
     private final Transport transport;
+    private final int maxRetries;
+    private final long baseBackoffMs;
 
     public AiProxyClient() {
-        this(defaultTransport());
+        this(defaultTransport(), DEFAULT_MAX_RETRIES, DEFAULT_BASE_BACKOFF_MS);
     }
 
     public AiProxyClient(Transport transport) {
+        this(transport, 0, 0L);
+    }
+
+    public AiProxyClient(Transport transport, int maxRetries, long baseBackoffMs) {
         this.transport = transport;
+        this.maxRetries = Math.max(0, maxRetries);
+        this.baseBackoffMs = Math.max(0L, baseBackoffMs);
     }
 
     public ProxyResponse complete(ArrayNode messages, @Nullable ArrayNode tools, int maxTokens, double temperature)
+            throws ProxyException {
+        return complete(messages, tools, maxTokens, temperature, () -> false, null);
+    }
+
+    public ProxyResponse complete(
+            ArrayNode messages,
+            @Nullable ArrayNode tools,
+            int maxTokens,
+            double temperature,
+            Boolp cancelled,
+            @Nullable RetryListener retryListener)
             throws ProxyException {
         ObjectNode payload = AgentApiJson.nodes().objectNode();
         payload.set("messages", messages);
@@ -95,23 +129,67 @@ public final class AiProxyClient {
 
         int payloadBytes = requestJson.getBytes(StandardCharsets.UTF_8).length;
         int messageCount = messages.size();
-        long startedNs = System.nanoTime();
-        try {
-            String raw = transport.complete(requestJson);
-            return parseResponse(raw);
-        } catch (ProxyException e) {
-            long elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L;
-            StringBuilder meta = new StringBuilder();
-            if (e.statusCode > 0) {
-                meta.append("HTTP status: ").append(e.statusCode).append('\n');
+        int maxAttempts = maxRetries + 1;
+        long totalStartedNs = System.nanoTime();
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                String raw = transport.complete(requestJson);
+                return parseResponse(raw);
+            } catch (ProxyException e) {
+                boolean canRetry = attempt < maxAttempts && e.isRetryable() && !cancelled.get();
+                if (!canRetry) {
+                    long elapsedMs = (System.nanoTime() - totalStartedNs) / 1_000_000L;
+                    StringBuilder meta = new StringBuilder();
+                    if (e.statusCode > 0) {
+                        meta.append("HTTP status: ").append(e.statusCode).append('\n');
+                    }
+                    meta.append("Attempts: ").append(attempt).append('/').append(maxAttempts).append('\n');
+                    meta.append("Messages sent: ").append(messageCount).append('\n');
+                    meta.append("Payload bytes: ").append(payloadBytes).append('\n');
+                    meta.append("Elapsed ms: ").append(elapsedMs);
+                    if (!e.details.isEmpty()) {
+                        meta.append('\n').append(e.details);
+                    }
+                    throw new ProxyException(e.statusCode, e.getMessage(), meta.toString());
+                }
+                long delayMs = computeBackoffMs(attempt);
+                if (retryListener != null) {
+                    retryListener.onRetry(attempt, maxRetries, delayMs, e);
+                }
+                if (!sleepInterruptibly(delayMs, cancelled)) {
+                    throw new ProxyException(0, "Cancelled during retry backoff");
+                }
             }
-            meta.append("Messages sent: ").append(messageCount).append('\n');
-            meta.append("Payload bytes: ").append(payloadBytes).append('\n');
-            meta.append("Elapsed ms: ").append(elapsedMs);
-            if (!e.details.isEmpty()) {
-                meta.append('\n').append(e.details);
+        }
+        throw new ProxyException(0, "AI request exhausted retries");
+    }
+
+    private long computeBackoffMs(int failedAttempt) {
+        if (baseBackoffMs <= 0L) {
+            return 0L;
+        }
+        long exp = baseBackoffMs * (1L << Math.min(failedAttempt - 1, 6));
+        long capped = Math.min(exp, MAX_BACKOFF_MS);
+        long jitter = baseBackoffMs >= 100L ? ThreadLocalRandom.current().nextLong(0L, 300L) : 0L;
+        return Math.min(MAX_BACKOFF_MS, capped + jitter);
+    }
+
+    private static boolean sleepInterruptibly(long delayMs, Boolp cancelled) {
+        long deadline = System.currentTimeMillis() + delayMs;
+        while (true) {
+            if (cancelled.get()) {
+                return false;
             }
-            throw new ProxyException(e.statusCode, e.getMessage(), meta.toString());
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0L) {
+                return true;
+            }
+            try {
+                Thread.sleep(Math.min(remaining, 100L));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
     }
 

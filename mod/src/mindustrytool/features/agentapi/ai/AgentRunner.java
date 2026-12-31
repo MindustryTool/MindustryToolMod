@@ -14,7 +14,7 @@ import solim.reactive.Signal;
 
 public final class AgentRunner {
 
-    public static final int MAX_STEPS = 20;
+    public static final int MAX_STEPS = 100;
     private static final int MAIN_MAX_TOKENS = 8192;
     private static final int SUMMARY_MAX_TOKENS = 1024;
     private static final double MAIN_TEMPERATURE = 0.2;
@@ -291,15 +291,24 @@ public final class AgentRunner {
         boolean includeImages = !visionDisabledForTurn;
         ArrayNode requestMessages = buildRequestMessages(includeImages);
         try {
-            return proxy.complete(requestMessages, toolSchemas, MAIN_MAX_TOKENS, MAIN_TEMPERATURE);
+            return proxy.complete(requestMessages, toolSchemas, MAIN_MAX_TOKENS, MAIN_TEMPERATURE,
+                    () -> cancelled, this::onRetry);
         } catch (AiProxyClient.ProxyException e) {
             if (includeImages && hasAttachedImages() && e.isVisionUnsupported()) {
                 visionDisabledForTurn = true;
                 ArrayNode fallbackMessages = buildRequestMessages(false);
-                return proxy.complete(fallbackMessages, toolSchemas, MAIN_MAX_TOKENS, MAIN_TEMPERATURE);
+                return proxy.complete(fallbackMessages, toolSchemas, MAIN_MAX_TOKENS, MAIN_TEMPERATURE,
+                        () -> cancelled, this::onRetry);
             }
             throw e;
         }
+    }
+
+    private void onRetry(int attempt, int maxRetries, long delayMs, AiProxyClient.ProxyException error) {
+        int seconds = Math.max(1, Math.round(delayMs / 1000f));
+        Log.warn("AI request failed (attempt @/@), retrying in @ms: @",
+                attempt, maxRetries, delayMs, error.getMessage());
+        postUi(() -> status.set("retrying:" + attempt + ":" + maxRetries + ":" + seconds));
     }
 
     private boolean hasAttachedImages() {
@@ -350,7 +359,7 @@ public final class AgentRunner {
         user.put("content", transcript.toString());
         try {
             AiProxyClient.ProxyResponse resp = proxy.complete(summaryRequest, null, SUMMARY_MAX_TOKENS,
-                    SUMMARY_TEMPERATURE);
+                    SUMMARY_TEMPERATURE, () -> cancelled, this::onRetry);
             if (resp.content != null && !resp.content.trim().isEmpty()) {
                 store.applySummary(resp.content, cut);
                 syncFromStore();
