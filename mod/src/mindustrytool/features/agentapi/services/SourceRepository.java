@@ -3,7 +3,6 @@ package mindustrytool.features.agentapi.services;
 import arc.func.Prov;
 import arc.util.Nullable;
 import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -230,26 +229,27 @@ public final class SourceRepository {
         String url = "master".equals(version)
                 ? "https://github.com/Anuken/Mindustry/archive/refs/heads/master.zip"
                 : "https://github.com/Anuken/Mindustry/archive/refs/tags/" + version + ".zip";
-        byte[] archive = request.get(url)
-                .withoutAuth()
-                .sendAsync(Request.BodyHandlers.ofByteArray())
-                .get()
-                .body();
-        if (archive == null || archive.length == 0) {
-            throw new IOException("Empty archive downloaded for " + version);
-        }
         if (!cacheRoot.exists() && !cacheRoot.mkdirs()) {
             throw new IOException("Failed to create source cache root: " + cacheRoot);
         }
+        File tempZip = new File(cacheRoot, version + ".zip.tmp");
         File tempDir = new File(cacheRoot, version + ".tmp");
+        tempZip.delete();
         deleteRecursively(tempDir);
-        if (!tempDir.mkdirs()) {
-            throw new IOException("Failed to create temp source cache dir: " + tempDir);
-        }
         try {
+            request.get(url)
+                    .withoutAuth()
+                    .sendAsync(Request.BodyHandlers.ofFile(tempZip))
+                    .get();
+            if (!tempZip.exists() || tempZip.length() == 0L) {
+                throw new IOException("Empty archive downloaded for " + version);
+            }
+            if (!tempDir.mkdirs()) {
+                throw new IOException("Failed to create temp source cache dir: " + tempDir);
+            }
             String canonicalRoot = tempDir.getCanonicalPath() + File.separator;
             byte[] buffer = new byte[8192];
-            try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
+            try (ZipInputStream zip = new ZipInputStream(new FileInputStream(tempZip))) {
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null) {
                     File out = new File(tempDir, entry.getName());
@@ -285,6 +285,8 @@ public final class SourceRepository {
         } catch (Exception e) {
             deleteRecursively(tempDir);
             throw e;
+        } finally {
+            tempZip.delete();
         }
     }
 
