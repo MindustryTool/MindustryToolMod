@@ -17,6 +17,7 @@ import mindustrytool.features.agentapi.ai.AgentRunner;
 import mindustrytool.features.agentapi.ai.AiChatMessage;
 import mindustrytool.features.agentapi.ai.AiProxyClient;
 import mindustrytool.features.agentapi.ai.AiSessionStore;
+import mindustrytool.features.agentapi.ai.PendingQuestion;
 import mindustrytool.features.agentapi.routes.ScriptRoutes;
 import mindustrytool.features.agentapi.server.AgentApiExecution;
 import mindustrytool.features.agentapi.server.AgentApiJson;
@@ -143,6 +144,8 @@ class AgentHarnessTest extends ArcTestEnv {
         runner.awaitIdleForTest();
 
         assertEquals(2, calls.get());
+        assertEquals(store.estimatedContextChars(), runner.contextChars().peek());
+        assertTrue(runner.contextChars().peek() > 0);
         List<AiChatMessage> msgs = store.snapshot();
         assertEquals("user", msgs.get(0).role);
         assertEquals("assistant", msgs.get(1).role);
@@ -210,11 +213,11 @@ class AgentHarnessTest extends ArcTestEnv {
         AgentApiRouter router = new AgentApiRouter();
         AiSessionStore store = new AiSessionStore(tempDir);
         StringBuilder big = new StringBuilder();
-        for (int i = 0; i < 4000; i++) {
+        for (int i = 0; i < 5000; i++) {
             big.append('x');
         }
         String chunk = big.toString();
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 45; i++) {
             store.addMessage(AiChatMessage.user(store.nextId(), "turn " + i + " " + chunk));
         }
         store.save();
@@ -242,7 +245,162 @@ class AgentHarnessTest extends ArcTestEnv {
         runner.awaitIdleForTest();
 
         assertEquals("compact summary", store.summary());
-        assertTrue(store.snapshot().size() < 13);
+        assertTrue(store.snapshot().size() < 46);
+    }
+
+    @Test
+    void proxyClientCapturesEmbeddedErrorAndDetailedFailureMetadata() throws Exception {
+        boolean threwEmbedded = false;
+        try {
+            AiProxyClient.parseResponse(
+                    "{\"error\":{\"code\":429,\"message\":\"Rate limited\",\"metadata\":"
+                            + "{\"provider_name\":\"Acme\",\"raw\":\"quota exceeded\"}}}");
+        } catch (AiProxyClient.ProxyException e) {
+            threwEmbedded = true;
+            assertEquals(429, e.statusCode);
+            assertTrue(e.getMessage().contains("Rate limited"));
+            assertTrue(e.getMessage().contains("Acme"));
+            assertTrue(e.getMessage().contains("quota exceeded"));
+            assertTrue(e.details.contains("Raw body"));
+        }
+        assertTrue(threwEmbedded);
+
+        AgentApiRouter router = new AgentApiRouter();
+        AiSessionStore store = new AiSessionStore(new File(tempDir, "compaction-fail"));
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 5000; i++) {
+            big.append('y');
+        }
+        String chunk = big.toString();
+        for (int i = 0; i < 45; i++) {
+            store.addMessage(AiChatMessage.user(store.nextId(), "turn " + i + " " + chunk));
+        }
+        store.save();
+
+        AgentCommandLog log = new AgentCommandLog(new File(tempDir, "compaction-fail"));
+        AgentInProcessClient tools = new AgentInProcessClient(router, new AgentMainThreadDispatcher(), log);
+        AtomicInteger calls = new AtomicInteger(0);
+        AiProxyClient proxy = new AiProxyClient(requestJson -> {
+            if (calls.incrementAndGet() == 1) {
+                throw new AiProxyClient.ProxyException(502, "Upstream timeout", "Endpoint: /ai/chat/completions");
+            }
+            return "{\"choices\":[{\"model\":\"test-free\",\"finish_reason\":\"stop\","
+                    + "\"message\":{\"role\":\"assistant\",\"content\":\"continued\"}}]}";
+        });
+        AgentRunner runner = new AgentRunner(store, tools, proxy);
+        runner.send("Keep going");
+        runner.awaitIdleForTest();
+
+        List<AiChatMessage> snap = store.snapshot();
+        boolean sawCompactionError = false;
+        for (AiChatMessage msg : snap) {
+            if ("error".equals(msg.role) && msg.content.contains("Compaction failed")) {
+                sawCompactionError = true;
+                assertNotNull(msg.errorDetails);
+                assertTrue(msg.errorDetails.contains("Phase: summarize"));
+                assertTrue(msg.errorDetails.contains("HTTP status: 502"));
+                assertTrue(msg.errorDetails.contains("Payload bytes:"));
+            }
+        }
+        assertTrue(sawCompactionError);
+        assertEquals("continued", snap.get(snap.size() - 1).content);
+
+        AiSessionStore reloaded = new AiSessionStore(new File(tempDir, "compaction-fail"));
+        reloaded.load();
+        boolean persistedDetails = false;
+        for (AiChatMessage msg : reloaded.snapshot()) {
+            if ("error".equals(msg.role) && msg.errorDetails != null && msg.errorDetails.contains("Phase: summarize")) {
+                persistedDetails = true;
+            }
+        }
+        assertTrue(persistedDetails);
+    }
+
+    @Test
+    void runnerHandlesAskQuestionAndReturnsStructuredAnswers() throws Exception {
+        AgentApiRouter router = new AgentApiRouter();
+        AiSessionStore store = new AiSessionStore(new File(tempDir, "ask-question"));
+        AgentCommandLog log = new AgentCommandLog(new File(tempDir, "ask-question"));
+        AgentInProcessClient tools = new AgentInProcessClient(router, new AgentMainThreadDispatcher(), log);
+
+        AtomicInteger calls = new AtomicInteger(0);
+        StringBuilder toolResultSeen = new StringBuilder();
+        AiProxyClient proxy = new AiProxyClient(requestJson -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) {
+                return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":["
+                        + "{\"id\":\"q1\",\"type\":\"function\",\"function\":{\"name\":\"ask_question\","
+                        + "\"arguments\":\"{\\\"questions\\\":["
+                        + "{\\\"question\\\":\\\"Defense style?\\\",\\\"options\\\":[\\\"Turrets\\\",\\\"Walls\\\"]},"
+                        + "{\\\"question\\\":\\\"Resources?\\\",\\\"options\\\":[\\\"Copper\\\",\\\"Lead\\\"],"
+                        + "\\\"is_multi_select\\\":true}]}\"}}]}}]}";
+            }
+            toolResultSeen.append(requestJson);
+            return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Got your answers.\"}}]}";
+        });
+
+        AgentRunner runner = new AgentRunner(store, tools, proxy);
+        runner.send("Build defense");
+
+        long deadline = System.currentTimeMillis() + 5000L;
+        PendingQuestion pending = null;
+        while (System.currentTimeMillis() < deadline) {
+            pending = runner.pendingQuestion().peek();
+            if (pending != null) {
+                break;
+            }
+            Thread.sleep(10L);
+        }
+        assertNotNull(pending);
+        assertEquals(2, pending.items.size());
+        assertFalse(pending.items.get(0).multiSelect);
+        assertTrue(pending.items.get(1).multiSelect);
+
+        List<PendingQuestion.Answer> answers = new ArrayList<>();
+        answers.add(new PendingQuestion.Answer("Defense style?",
+                Collections.singletonList("Turrets"), "Focus north"));
+        List<String> multi = new ArrayList<>();
+        multi.add("Copper");
+        multi.add("Lead");
+        answers.add(new PendingQuestion.Answer("Resources?", multi, ""));
+        pending.submit(answers);
+
+        runner.awaitIdleForTest();
+        assertEquals(null, runner.pendingQuestion().peek());
+        assertTrue(toolResultSeen.toString().contains("Turrets"));
+        assertTrue(toolResultSeen.toString().contains("Focus north"));
+        assertTrue(toolResultSeen.toString().contains("Lead"));
+        assertEquals("Got your answers.", store.snapshot().get(store.snapshot().size() - 1).content);
+
+        AiSessionStore skipStore = new AiSessionStore(new File(tempDir, "ask-skip"));
+        AtomicInteger skipCalls = new AtomicInteger(0);
+        StringBuilder skipResult = new StringBuilder();
+        AiProxyClient skipProxy = new AiProxyClient(requestJson -> {
+            if (skipCalls.incrementAndGet() == 1) {
+                return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":["
+                        + "{\"id\":\"q2\",\"type\":\"function\",\"function\":{\"name\":\"ask_question\","
+                        + "\"arguments\":\"{\\\"questions\\\":[{\\\"question\\\":\\\"Any note?\\\"}]}\"}}]}}]}";
+            }
+            skipResult.append(requestJson);
+            return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"Proceeding.\"}}]}";
+        });
+        AgentRunner skipRunner = new AgentRunner(skipStore, tools, skipProxy);
+        skipRunner.send("Plan");
+        deadline = System.currentTimeMillis() + 5000L;
+        PendingQuestion skipPending = null;
+        while (System.currentTimeMillis() < deadline) {
+            skipPending = skipRunner.pendingQuestion().peek();
+            if (skipPending != null) {
+                break;
+            }
+            Thread.sleep(10L);
+        }
+        assertNotNull(skipPending);
+        assertTrue(skipPending.items.get(0).options.isEmpty());
+        skipPending.cancel();
+        skipRunner.awaitIdleForTest();
+        assertTrue(skipResult.toString().contains("cancelled"));
+        assertEquals("Proceeding.", skipStore.snapshot().get(skipStore.snapshot().size() - 1).content);
     }
 
     private static byte[] fakePng(int width, int height) {

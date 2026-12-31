@@ -4,9 +4,11 @@ import arc.util.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import mindustrytool.Config;
 import mindustrytool.features.agentapi.server.AgentApiJson;
 import mindustrytool.services.HttpException;
@@ -18,26 +20,41 @@ public final class AiProxyClient {
     public static final class ProxyResponse {
         public final String content;
         public final List<AiChatMessage.ToolCall> toolCalls;
+        public final @Nullable String model;
+        public final @Nullable String finishReason;
 
         public ProxyResponse(String content, List<AiChatMessage.ToolCall> toolCalls) {
+            this(content, toolCalls, null, null);
+        }
+
+        public ProxyResponse(String content, List<AiChatMessage.ToolCall> toolCalls,
+                @Nullable String model, @Nullable String finishReason) {
             this.content = content;
             this.toolCalls = toolCalls;
+            this.model = model;
+            this.finishReason = finishReason;
         }
     }
 
     public static final class ProxyException extends Exception {
         public final int statusCode;
+        public final String details;
 
         public ProxyException(int statusCode, String message) {
+            this(statusCode, message, "");
+        }
+
+        public ProxyException(int statusCode, String message, @Nullable String details) {
             super(message);
             this.statusCode = statusCode;
+            this.details = details != null ? details : "";
         }
 
         public boolean isVisionUnsupported() {
             if (statusCode != 400 && statusCode != 415 && statusCode != 422) {
                 return false;
             }
-            String lower = getMessage() != null ? getMessage().toLowerCase() : "";
+            String lower = getMessage() != null ? getMessage().toLowerCase(Locale.ROOT) : "";
             return lower.contains("image") || lower.contains("vision") || lower.contains("multimodal")
                     || lower.contains("modality") || lower.contains("content");
         }
@@ -72,21 +89,53 @@ public final class AiProxyClient {
         try {
             requestJson = AgentApiJson.mapper().writeValueAsString(payload);
         } catch (Exception e) {
-            throw new ProxyException(0, "Failed to serialize AI request: " + e.getMessage());
+            throw new ProxyException(0, "Failed to serialize AI request: " + e.getMessage(),
+                    formatCauseChain(e));
         }
 
-        String raw = transport.complete(requestJson);
-        return parseResponse(raw);
+        int payloadBytes = requestJson.getBytes(StandardCharsets.UTF_8).length;
+        int messageCount = messages.size();
+        long startedNs = System.nanoTime();
+        try {
+            String raw = transport.complete(requestJson);
+            return parseResponse(raw);
+        } catch (ProxyException e) {
+            long elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L;
+            StringBuilder meta = new StringBuilder();
+            if (e.statusCode > 0) {
+                meta.append("HTTP status: ").append(e.statusCode).append('\n');
+            }
+            meta.append("Messages sent: ").append(messageCount).append('\n');
+            meta.append("Payload bytes: ").append(payloadBytes).append('\n');
+            meta.append("Elapsed ms: ").append(elapsedMs);
+            if (!e.details.isEmpty()) {
+                meta.append('\n').append(e.details);
+            }
+            throw new ProxyException(e.statusCode, e.getMessage(), meta.toString());
+        }
     }
 
     public static ProxyResponse parseResponse(String raw) throws ProxyException {
         try {
             JsonNode root = AgentApiJson.mapper().readTree(raw);
+            if (root != null && root.hasNonNull("error")) {
+                JsonNode errNode = root.get("error");
+                int code = errNode.isObject() ? errNode.path("code").asInt(502) : 502;
+                String errMessage = formatErrorNode(errNode);
+                String summary = errMessage.isEmpty() ? "AI upstream returned error" : errMessage;
+                throw new ProxyException(code, summary, "Raw body:\n" + truncate(raw, 1200));
+            }
             JsonNode choices = root.path("choices");
             if (!choices.isArray() || choices.size() == 0) {
-                throw new ProxyException(502, "AI response contained no choices");
+                String model = root.hasNonNull("model") ? root.get("model").asText() : "unknown";
+                throw new ProxyException(502,
+                        "AI response contained no choices (model=" + model + ")",
+                        "Raw body:\n" + truncate(raw, 1200));
             }
-            JsonNode message = choices.get(0).path("message");
+            JsonNode first = choices.get(0);
+            JsonNode message = first.path("message");
+            String model = root.hasNonNull("model") ? root.get("model").asText() : null;
+            String finishReason = first.hasNonNull("finish_reason") ? first.get("finish_reason").asText() : null;
             String content = "";
             JsonNode contentNode = message.get("content");
             if (contentNode != null && contentNode.isTextual()) {
@@ -119,15 +168,18 @@ public final class AiProxyClient {
                     }
                 }
             }
-            return new ProxyResponse(content, calls);
+            return new ProxyResponse(content, calls, model, finishReason);
         } catch (ProxyException e) {
             throw e;
         } catch (Exception e) {
-            throw new ProxyException(502, "Failed to parse AI response: " + e.getMessage());
+            throw new ProxyException(502,
+                    "Failed to parse AI response: " + e.getClass().getSimpleName() + ": " + e.getMessage(),
+                    "Raw body:\n" + truncate(raw != null ? raw : "", 1200));
         }
     }
 
     private static Transport defaultTransport() {
+        String endpoint = Config.API_URL + "/ai/chat/completions";
         Request api = Request.builder()
                 .baseUrl(Config.API_URL)
                 .timeout(Duration.ofSeconds(75))
@@ -146,10 +198,22 @@ public final class AiProxyClient {
                 Throwable cause = e.getCause() != null ? e.getCause() : e;
                 if (cause instanceof HttpException) {
                     HttpException http = (HttpException) cause;
-                    String message = extractHttpMessage(http);
-                    throw new ProxyException(http.statusCode(), message);
+                    String extracted = extractHttpMessage(http);
+                    String prefix = "HTTP " + http.statusCode();
+                    String message = extracted.startsWith(prefix) ? extracted : prefix + ": " + extracted;
+                    StringBuilder details = new StringBuilder();
+                    details.append("Endpoint: ").append(endpoint);
+                    String raw = http.rawBody();
+                    if (raw != null && !raw.trim().isEmpty()) {
+                        details.append("\nRaw response:\n").append(truncate(raw, 1200));
+                    }
+                    throw new ProxyException(http.statusCode(), message, details.toString());
                 }
-                throw new ProxyException(0, cause.getMessage() != null ? cause.getMessage() : "Network error");
+                String causeMessage = cause.getMessage() != null && !cause.getMessage().trim().isEmpty()
+                        ? cause.getClass().getSimpleName() + ": " + cause.getMessage()
+                        : cause.getClass().getSimpleName();
+                String details = "Endpoint: " + endpoint + "\nCause chain: " + formatCauseChain(cause);
+                throw new ProxyException(0, causeMessage, details);
             }
         };
     }
@@ -159,25 +223,106 @@ public final class AiProxyClient {
         if (body != null && body.isObject()) {
             JsonNode msg = body.get("message");
             if (msg != null && msg.isTextual() && !msg.asText().trim().isEmpty()) {
-                return msg.asText();
+                return msg.asText().trim();
             }
             if (msg != null && msg.isObject() && msg.hasNonNull("message")) {
-                return msg.get("message").asText();
+                String nested = msg.get("message").asText("").trim();
+                if (!nested.isEmpty()) {
+                    return nested;
+                }
+            }
+            if (msg != null && msg.isArray() && msg.size() > 0) {
+                return formatArrayMessages(msg);
             }
             if (body.hasNonNull("error")) {
-                JsonNode err = body.get("error");
-                if (err.isTextual()) {
-                    return err.asText();
+                String formatted = formatErrorNode(body.get("error"));
+                if (!formatted.isEmpty()) {
+                    return formatted;
                 }
-                if (err.hasNonNull("message")) {
-                    return err.get("message").asText();
+            }
+            if (body.hasNonNull("errors") && body.get("errors").isArray()) {
+                String formatted = formatArrayMessages(body.get("errors"));
+                if (!formatted.isEmpty()) {
+                    return formatted;
                 }
             }
         }
         String raw = http.rawBody();
         if (raw != null && !raw.trim().isEmpty()) {
-            return raw.length() > 300 ? raw.substring(0, 300) : raw;
+            return truncate(raw.trim(), 400);
         }
         return "HTTP " + http.statusCode();
+    }
+
+    private static String formatErrorNode(JsonNode err) {
+        if (err == null || err.isNull()) {
+            return "";
+        }
+        if (err.isTextual()) {
+            return err.asText().trim();
+        }
+        if (!err.isObject()) {
+            return err.toString();
+        }
+        StringBuilder sb = new StringBuilder();
+        String msg = err.path("message").asText("").trim();
+        if (!msg.isEmpty()) {
+            sb.append(msg);
+        }
+        JsonNode meta = err.get("metadata");
+        if (meta != null && meta.isObject()) {
+            String provider = meta.path("provider_name").asText("").trim();
+            if (!provider.isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append(" | ");
+                }
+                sb.append("provider=").append(provider);
+            }
+            String raw = meta.path("raw").asText("").trim();
+            if (!raw.isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append(" | ");
+                }
+                sb.append("raw=").append(truncate(raw, 400));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String formatArrayMessages(JsonNode arr) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < arr.size() && i < 5; i++) {
+            JsonNode item = arr.get(i);
+            String text = item.isTextual() ? item.asText() : item.path("message").asText(item.toString());
+            if (!text.trim().isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append("; ");
+                }
+                sb.append(text.trim());
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String formatCauseChain(Throwable error) {
+        StringBuilder sb = new StringBuilder();
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth < 5) {
+            if (sb.length() > 0) {
+                sb.append(" -> ");
+            }
+            sb.append(current.getClass().getSimpleName());
+            if (current.getMessage() != null && !current.getMessage().trim().isEmpty()) {
+                sb.append(": ").append(current.getMessage().trim());
+            }
+            current = current.getCause();
+            depth++;
+        }
+        return sb.toString();
+    }
+
+    private static String truncate(String text, int maxChars) {
+        return text.length() > maxChars ? text.substring(0, maxChars) + "..." : text;
     }
 }

@@ -67,6 +67,9 @@ public final class AgentInProcessClient {
         tools.add(functionTool("get_route_help",
                 "Get full parameter schema and return details for a specific route.",
                 buildRouteHelpSchema()));
+        tools.add(functionTool("ask_question",
+                "Ask the user one or more questions with optional multiple-choice options and custom text input.",
+                buildAskQuestionSchema()));
         return tools;
     }
 
@@ -87,6 +90,11 @@ public final class AgentInProcessClient {
         }
         if ("api_call".equals(name)) {
             return handleApiCall(args);
+        }
+        if ("ask_question".equals(name)) {
+            return new ToolOutcome(
+                    errorJson("requires_interactive_runner", "ask_question must be handled by AgentRunner"),
+                    null, null);
         }
         return new ToolOutcome(errorJson("unknown_tool", "Unknown tool: " + name), null, null);
     }
@@ -382,6 +390,31 @@ public final class AgentInProcessClient {
         ArrayNode req = schema.putArray("required");
         req.add("method");
         req.add("path");
+        return schema;
+    }
+
+    private static ObjectNode buildAskQuestionSchema() {
+        ObjectNode schema = AgentApiJson.nodes().objectNode();
+        schema.put("type", "object");
+        ObjectNode props = schema.putObject("properties");
+        ObjectNode questions = props.putObject("questions");
+        questions.put("type", "array");
+        questions.put("description", "Up to 8 questions to ask the user in a step-by-step prompt.");
+        ObjectNode item = questions.putObject("items");
+        item.put("type", "object");
+        ObjectNode itemProps = item.putObject("properties");
+        itemProps.putObject("question").put("type", "string")
+                .put("description", "Question text shown to the user.");
+        ObjectNode options = itemProps.putObject("options");
+        options.put("type", "array");
+        options.put("description", "Optional list of preset choice labels. Leave empty for free-text only.");
+        options.putObject("items").put("type", "string");
+        itemProps.putObject("is_multi_select").put("type", "boolean")
+                .put("description", "Whether the user may select multiple options.");
+        ArrayNode itemReq = item.putArray("required");
+        itemReq.add("question");
+        ArrayNode req = schema.putArray("required");
+        req.add("questions");
         return schema;
     }
 }

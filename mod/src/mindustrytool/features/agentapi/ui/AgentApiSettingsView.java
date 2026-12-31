@@ -8,6 +8,7 @@ import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustrytool.components.SettingCard;
 import mindustrytool.components.SettingScaffold;
+import mindustrytool.components.SettingSwitch;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.agentapi.AgentApiFeature;
 import mindustrytool.features.agentapi.AgentSession.StatusKind;
@@ -66,7 +67,7 @@ public class AgentApiSettingsView extends Component {
                         textWrap(true));
             });
 
-            when(isRunning).thenDo(() -> {
+            when(isRunning).props(growX()).thenDo(() -> {
                 text(Core.bundle.get("feature.agent-api.settings.restart-hint"))
                         .props(color(WebStyles.Colors.GHOST_FG), fontScale(0.85f), textWrap(true), growX(), left());
             });
@@ -75,6 +76,7 @@ public class AgentApiSettingsView extends Component {
 
     private Component tokenCard() {
         Readable<Boolean> skipAuth = feature.config.skipAuth.signal().map(Boolean.TRUE::equals);
+        Readable<Boolean> requireAuth = skipAuth.map(v -> !Boolean.TRUE.equals(v));
         Readable<Boolean> tokenActionsDisabled = computed(() -> !Boolean.TRUE.equals(feature.enabled().get())
                 || Boolean.TRUE.equals(skipAuth.get()));
         Readable<String> displayedToken = computed(() -> {
@@ -92,10 +94,15 @@ public class AgentApiSettingsView extends Component {
         });
 
         return SettingCard.section(Icon.lock, Core.bundle.get("feature.agent-api.settings.token"), () -> {
+            SettingSwitch.of(
+                    Core.bundle.get("feature.agent-api.button.require-auth"),
+                    requireAuth,
+                    feature::toggleSkipAuth);
+
             text(displayedToken)
                     .props(color(WebStyles.Colors.SECONDARY_FG), fontScale(0.85f), textWrap(true), growX(), left());
 
-            when(skipAuth).thenDo(() -> {
+            when(skipAuth).props(growX()).thenDo(() -> {
                 text(Core.bundle.get("feature.agent-api.warning.skip-auth"))
                         .props(color(WebStyles.Colors.DANGER), fontScale(0.85f), textWrap(true), growX(), left());
             });
@@ -118,15 +125,6 @@ public class AgentApiSettingsView extends Component {
                         .props(style(WebStyles.dangerText()), height(unit(11)), prefHeight(unit(11)),
                                 paddingX(unit(2.5f)),
                                 disabled(tokenActionsDisabled));
-
-                button(skipAuth.map(v -> Boolean.TRUE.equals(v)
-                        ? Core.bundle.get("feature.agent-api.button.require-auth")
-                        : Core.bundle.get("feature.agent-api.button.skip-auth")),
-                        feature::toggleSkipAuth)
-                        .props(style(WebStyles.filterChipText()),
-                                checked(skipAuth),
-                                height(unit(11)), prefHeight(unit(11)),
-                                paddingX(unit(2.5f)));
             });
         });
     }
@@ -135,19 +133,10 @@ public class AgentApiSettingsView extends Component {
         Readable<Boolean> jsEnabled = feature.config.jsEnabled.signal().map(Boolean.TRUE::equals);
 
         return SettingCard.section(Icon.terminal, Core.bundle.get("feature.agent-api.settings.script"), () -> {
-            row().props(growX(), center(), gap(unit(2))).children(() -> {
-                text(Core.bundle.get("feature.agent-api.settings.js-route"))
-                        .props(color(WebStyles.Colors.GHOST_FG), left());
-                spacer();
-                button(jsEnabled.map(v -> Boolean.TRUE.equals(v)
-                        ? Core.bundle.get("feature.agent-api.button.disable-js")
-                        : Core.bundle.get("feature.agent-api.button.enable-js")),
-                        feature::toggleJsEnabled)
-                        .props(style(WebStyles.filterChipText()),
-                                checked(jsEnabled),
-                                height(unit(11)), prefHeight(unit(11)),
-                                paddingX(unit(2.5f)));
-            });
+            SettingSwitch.of(
+                    Core.bundle.get("feature.agent-api.settings.js-route"),
+                    jsEnabled,
+                    feature::toggleJsEnabled);
 
             text(Core.bundle.get("feature.agent-api.warning.js-enabled"))
                     .props(color(jsEnabled.map(v -> Boolean.TRUE.equals(v)
@@ -163,9 +152,9 @@ public class AgentApiSettingsView extends Component {
                 text(Core.bundle.get("feature.agent-api.settings.port"))
                         .props(color(WebStyles.Colors.GHOST_FG), left());
                 textField(portInput).props(growX(), height(unit(10)), prefHeight(unit(10)));
-                when(portInvalid).thenDo(() -> {
+                when(portInvalid).props(growX()).thenDo(() -> {
                     text(Core.bundle.format("feature.agent-api.error.invalid-port", portInput.peek()))
-                            .props(color(WebStyles.Colors.DANGER), fontScale(0.85f), left());
+                            .props(color(WebStyles.Colors.DANGER), fontScale(0.85f), textWrap(true), growX(), left());
                 });
             });
 

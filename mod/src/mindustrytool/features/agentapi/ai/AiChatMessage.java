@@ -53,6 +53,7 @@ public final class AiChatMessage {
     public final List<ToolCall> toolCalls;
     public final @Nullable String imageMeta;
     public final @Nullable String imageDataUrl;
+    public final @Nullable String errorDetails;
 
     public AiChatMessage(
             String id,
@@ -65,6 +66,21 @@ public final class AiChatMessage {
             @Nullable List<ToolCall> toolCalls,
             @Nullable String imageMeta,
             @Nullable String imageDataUrl) {
+        this(id, role, content, time, toolCallId, toolName, toolArgsJson, toolCalls, imageMeta, imageDataUrl, null);
+    }
+
+    public AiChatMessage(
+            String id,
+            String role,
+            String content,
+            long time,
+            @Nullable String toolCallId,
+            @Nullable String toolName,
+            @Nullable String toolArgsJson,
+            @Nullable List<ToolCall> toolCalls,
+            @Nullable String imageMeta,
+            @Nullable String imageDataUrl,
+            @Nullable String errorDetails) {
         this.id = id;
         this.role = role;
         this.content = content != null ? content : "";
@@ -75,6 +91,7 @@ public final class AiChatMessage {
         this.toolCalls = toolCalls != null ? new ArrayList<>(toolCalls) : new ArrayList<>();
         this.imageMeta = imageMeta;
         this.imageDataUrl = imageDataUrl;
+        this.errorDetails = errorDetails;
     }
 
     public static AiChatMessage user(String id, String content) {
@@ -98,7 +115,12 @@ public final class AiChatMessage {
     }
 
     public static AiChatMessage error(String id, String message) {
-        return new AiChatMessage(id, "error", message, System.currentTimeMillis(), null, null, null, null, null, null);
+        return error(id, message, null);
+    }
+
+    public static AiChatMessage error(String id, String message, @Nullable String errorDetails) {
+        return new AiChatMessage(id, "error", message, System.currentTimeMillis(), null, null, null, null, null, null,
+                errorDetails);
     }
 
     public ObjectNode toJson(boolean includeImageData) {
@@ -128,6 +150,9 @@ public final class AiChatMessage {
         if (includeImageData && imageDataUrl != null) {
             node.put("imageDataUrl", imageDataUrl);
         }
+        if (errorDetails != null && !errorDetails.isEmpty()) {
+            node.put("errorDetails", errorDetails);
+        }
         return node;
     }
 
@@ -146,6 +171,7 @@ public final class AiChatMessage {
         String toolName = node.hasNonNull("toolName") ? node.get("toolName").asText() : null;
         String toolArgsJson = node.hasNonNull("toolArgsJson") ? node.get("toolArgsJson").asText() : null;
         String imageMeta = node.hasNonNull("imageMeta") ? node.get("imageMeta").asText() : null;
+        String errorDetails = node.hasNonNull("errorDetails") ? node.get("errorDetails").asText() : null;
         List<ToolCall> calls = new ArrayList<>();
         JsonNode callsNode = node.get("toolCalls");
         if (callsNode != null && callsNode.isArray()) {
@@ -156,7 +182,8 @@ public final class AiChatMessage {
                 }
             }
         }
-        return new AiChatMessage(id, role, content, time, toolCallId, toolName, toolArgsJson, calls, imageMeta, null);
+        return new AiChatMessage(id, role, content, time, toolCallId, toolName, toolArgsJson, calls, imageMeta, null,
+                errorDetails);
     }
 
     public int approxChars() {

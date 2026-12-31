@@ -1,7 +1,9 @@
 package mindustrytool.features.agentapi.ai;
 
 import arc.Core;
+import arc.util.Log;
 import arc.util.Nullable;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
@@ -24,13 +26,18 @@ public final class AgentRunner {
 
     private final Signal<List<AiChatMessage>> messages = Signal.of(new ArrayList<>());
     private final Signal<String> summary = Signal.of("");
+    private final Signal<Integer> contextChars = Signal.of(0);
     private final Signal<Boolean> running = Signal.of(false);
     private final Signal<Integer> currentStep = Signal.of(0);
     private final Signal<String> status = Signal.of("");
     private final Signal<String> lastError = Signal.of("");
+    private final Signal<PendingQuestion> pendingQuestion = Signal.of(null);
 
     private volatile boolean cancelled;
     private volatile boolean visionDisabledForTurn;
+    private volatile @Nullable String lastModel;
+    private volatile @Nullable String lastFinishReason;
+    private volatile @Nullable PendingQuestion activeQuestion;
     private @Nullable Thread worker;
 
     public AgentRunner(AiSessionStore store, AgentInProcessClient tools, AiProxyClient proxy) {
@@ -49,6 +56,10 @@ public final class AgentRunner {
         return summary;
     }
 
+    public Readable<Integer> contextChars() {
+        return contextChars;
+    }
+
     public Readable<Boolean> running() {
         return running;
     }
@@ -63,6 +74,10 @@ public final class AgentRunner {
 
     public Readable<String> lastError() {
         return lastError;
+    }
+
+    public Readable<PendingQuestion> pendingQuestion() {
+        return pendingQuestion;
     }
 
     public void send(String prompt) {
@@ -93,19 +108,31 @@ public final class AgentRunner {
 
     public void stop() {
         cancelled = true;
+        cancelActiveQuestion();
         setStatus("stopped");
     }
 
     public void clearSession() {
         cancelled = true;
+        cancelActiveQuestion();
         store.clear();
         postUi(() -> {
             messages.set(new ArrayList<>());
             summary.set("");
+            contextChars.set(0);
             lastError.set("");
             currentStep.set(0);
             status.set("");
         });
+    }
+
+    private void cancelActiveQuestion() {
+        PendingQuestion question = activeQuestion;
+        activeQuestion = null;
+        if (question != null) {
+            question.cancel();
+        }
+        postUi(() -> pendingQuestion.set(null));
     }
 
     public void awaitIdleForTest() throws InterruptedException {
@@ -131,9 +158,13 @@ public final class AgentRunner {
     }
 
     private void runLoop() {
+        int activeStep = 0;
+        lastModel = null;
+        lastFinishReason = null;
         try {
             ArrayNode toolSchemas = AgentInProcessClient.toolSchemas();
             for (int step = 1; step <= MAX_STEPS; step++) {
+                activeStep = step;
                 if (cancelled) {
                     setStatus("stopped");
                     return;
@@ -144,13 +175,15 @@ public final class AgentRunner {
                     status.set("thinking");
                 });
 
-                maybeSummarize();
+                maybeSummarize(stepNumber);
                 if (cancelled) {
                     setStatus("stopped");
                     return;
                 }
 
                 AiProxyClient.ProxyResponse response = callWithVisionFallback(toolSchemas);
+                lastModel = response.model;
+                lastFinishReason = response.finishReason;
                 if (cancelled) {
                     setStatus("stopped");
                     return;
@@ -175,8 +208,13 @@ public final class AgentRunner {
                         setStatus("stopped");
                         return;
                     }
-                    postUi(() -> status.set("tool:" + call.name));
-                    AgentInProcessClient.ToolOutcome outcome = tools.executeTool(call.name, call.argumentsJson);
+                    AgentInProcessClient.ToolOutcome outcome;
+                    if ("ask_question".equals(call.name)) {
+                        outcome = handleAskQuestion(call.argumentsJson);
+                    } else {
+                        postUi(() -> status.set("tool:" + call.name));
+                        outcome = tools.executeTool(call.name, call.argumentsJson);
+                    }
                     store.addMessage(AiChatMessage.tool(
                             store.nextId(), call.id, call.name, call.argumentsJson, outcome.jsonText,
                             outcome.imageMeta));
@@ -189,6 +227,10 @@ public final class AgentRunner {
                     }
                     store.save();
                     syncFromStore();
+                    if (cancelled) {
+                        setStatus("stopped");
+                        return;
+                    }
                 }
 
                 for (AiChatMessage imageMsg : pendingImages) {
@@ -200,7 +242,9 @@ public final class AgentRunner {
                 }
             }
             String limitMessage = "Reached max step limit (" + MAX_STEPS + "). Send a follow-up to continue.";
-            store.addMessage(AiChatMessage.error(store.nextId(), limitMessage));
+            String limitDetails = buildContextDetails(activeStep, "max-steps", null);
+            Log.warn("AI agent reached max step limit (@): @", MAX_STEPS, limitDetails);
+            store.addMessage(AiChatMessage.error(store.nextId(), limitMessage, limitDetails));
             store.save();
             syncFromStore();
             postUi(() -> {
@@ -212,12 +256,14 @@ public final class AgentRunner {
                 setStatus("stopped");
                 return;
             }
-            String message = e.getMessage() != null ? e.getMessage() : "AI request failed";
-            store.addMessage(AiChatMessage.error(store.nextId(), message));
+            String headline = formatHeadline(activeStep, "Step", e);
+            String details = buildContextDetails(activeStep, "chat", e);
+            Log.err("AI agent failed: @\n@", headline, details);
+            store.addMessage(AiChatMessage.error(store.nextId(), headline, details));
             store.save();
             syncFromStore();
             postUi(() -> {
-                lastError.set(message);
+                lastError.set(headline);
                 status.set("error");
             });
         } catch (Throwable t) {
@@ -225,12 +271,14 @@ public final class AgentRunner {
                 setStatus("stopped");
                 return;
             }
-            String message = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
-            store.addMessage(AiChatMessage.error(store.nextId(), message));
+            String headline = formatHeadline(activeStep, "Step", t);
+            String details = buildContextDetails(activeStep, "chat", t);
+            Log.err("AI agent unexpected failure: @\n@", headline, details);
+            store.addMessage(AiChatMessage.error(store.nextId(), headline, details));
             store.save();
             syncFromStore();
             postUi(() -> {
-                lastError.set(message);
+                lastError.set(headline);
                 status.set("error");
             });
         } finally {
@@ -263,7 +311,7 @@ public final class AgentRunner {
         return false;
     }
 
-    private void maybeSummarize() {
+    private void maybeSummarize(int step) {
         if (!store.needsSummarization()) {
             return;
         }
@@ -307,8 +355,68 @@ public final class AgentRunner {
                 store.applySummary(resp.content, cut);
                 syncFromStore();
             }
-        } catch (AiProxyClient.ProxyException ignored) {
+        } catch (AiProxyClient.ProxyException e) {
+            String headline = formatHeadline(step, "Compaction failed at step", e);
+            String details = buildContextDetails(step, "summarize", e) + "\nCut index: " + cut;
+            Log.warn("AI session compaction failed: @\n@", headline, details);
+            store.addMessage(AiChatMessage.error(store.nextId(), headline, details));
+            store.save();
+            syncFromStore();
         }
+    }
+
+    private String formatHeadline(int step, String label, Throwable err) {
+        String base = err.getMessage() != null && !err.getMessage().trim().isEmpty()
+                ? err.getMessage().trim()
+                : err.getClass().getSimpleName();
+        String stepPrefix = step > 0 ? label + " " + step + "/" + MAX_STEPS + " · " : label + " · ";
+        if (err instanceof AiProxyClient.ProxyException) {
+            int code = ((AiProxyClient.ProxyException) err).statusCode;
+            if (code > 0 && !base.startsWith("HTTP " + code)) {
+                return stepPrefix + "HTTP " + code + ": " + base;
+            }
+            return stepPrefix + base;
+        }
+        String className = err.getClass().getSimpleName();
+        return base.startsWith(className) ? stepPrefix + base : stepPrefix + className + ": " + base;
+    }
+
+    private String buildContextDetails(int step, String phase, @Nullable Throwable err) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Phase: ").append(phase).append('\n');
+        sb.append("Step: ").append(step).append('/').append(MAX_STEPS).append('\n');
+        sb.append("Stored messages: ").append(store.snapshot().size()).append('\n');
+        sb.append("Estimated context chars: ").append(store.estimatedContextChars());
+        if (lastModel != null && !lastModel.isEmpty()) {
+            sb.append("\nLast model: ").append(lastModel);
+        }
+        if (lastFinishReason != null && !lastFinishReason.isEmpty()) {
+            sb.append("\nLast finish reason: ").append(lastFinishReason);
+        }
+        if (err instanceof AiProxyClient.ProxyException) {
+            AiProxyClient.ProxyException proxyErr = (AiProxyClient.ProxyException) err;
+            if (!proxyErr.details.isEmpty()) {
+                sb.append('\n').append(proxyErr.details);
+            }
+        } else if (err != null) {
+            sb.append("\nException: ").append(err.getClass().getName());
+            Throwable cause = err.getCause();
+            int depth = 0;
+            while (cause != null && depth < 4) {
+                sb.append("\nCaused by: ").append(cause.getClass().getName());
+                if (cause.getMessage() != null && !cause.getMessage().trim().isEmpty()) {
+                    sb.append(": ").append(cause.getMessage().trim());
+                }
+                cause = cause.getCause();
+                depth++;
+            }
+            StackTraceElement[] frames = err.getStackTrace();
+            int limit = Math.min(frames.length, 5);
+            for (int i = 0; i < limit; i++) {
+                sb.append("\n  at ").append(frames[i]);
+            }
+        }
+        return sb.toString();
     }
 
     private ArrayNode buildRequestMessages(boolean includeImages) {
@@ -381,9 +489,47 @@ public final class AgentRunner {
         return arr;
     }
 
+    private AgentInProcessClient.ToolOutcome handleAskQuestion(String argumentsJson) {
+        JsonNode args;
+        try {
+            args = argumentsJson == null || argumentsJson.trim().isEmpty()
+                    ? AgentApiJson.nodes().objectNode()
+                    : AgentApiJson.mapper().readTree(argumentsJson);
+        } catch (Exception e) {
+            return new AgentInProcessClient.ToolOutcome(
+                    "{\"error\":{\"code\":\"invalid_args\",\"message\":\"ask_question arguments are not valid JSON\"}}",
+                    null, null);
+        }
+        PendingQuestion question = PendingQuestion.parse(args);
+        if (question == null) {
+            return new AgentInProcessClient.ToolOutcome(
+                    "{\"error\":{\"code\":\"invalid_args\",\"message\":\"Provide 1 to 8 non-empty questions\"}}",
+                    null, null);
+        }
+        activeQuestion = question;
+        postUi(() -> {
+            pendingQuestion.set(question);
+            status.set("waiting-input");
+        });
+        try {
+            String resultJson = question.awaitResult();
+            return new AgentInProcessClient.ToolOutcome(resultJson, null, null);
+        } finally {
+            if (activeQuestion == question) {
+                activeQuestion = null;
+            }
+            postUi(() -> {
+                if (pendingQuestion.peek() == question) {
+                    pendingQuestion.set(null);
+                }
+            });
+        }
+    }
+
     private String buildSystemPrompt() {
         return "You are the in-game AI agent running inside MindustryToolMod on the user's device.\n"
-                + "You control the live game through 3 tools: api_call, list_routes, and get_route_help.\n"
+                + "You control the live game through 4 tools: api_call, list_routes, get_route_help, and ask_question.\n"
+                + "Use ask_question when requirements are ambiguous or when the user should pick between choices or enter custom input.\n"
                 + "Workflow: inspect /state first; use get_route_help before calling unfamiliar routes; "
                 + "prefer /blocks/fill, /batch, /logic/write with strict=true, /memory, /display/capture, "
                 + "and /screenshot to verify visually. POST /js is disabled by default unless the user enables it.\n"
@@ -395,9 +541,11 @@ public final class AgentRunner {
     private void syncFromStore() {
         List<AiChatMessage> snap = store.snapshot();
         String currentSummary = store.summary();
+        int estimatedChars = store.estimatedContextChars();
         postUi(() -> {
             messages.set(snap);
             summary.set(currentSummary);
+            contextChars.set(estimatedChars);
         });
     }
 
