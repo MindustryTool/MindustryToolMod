@@ -21,6 +21,8 @@ public final class BuildRoutes implements AgentRouteModule {
     private static final Set<String> LINK_FIELDS = new HashSet<>(Arrays.asList("from", "to"));
     private static final Set<String> CREATE_LINK_FIELDS = new HashSet<>(Arrays.asList("from", "to", "name"));
     private static final Set<String> LOGIC_WRITE_FIELDS = new HashSet<>(Arrays.asList("x", "y", "code", "strict"));
+    private static final Set<String> FILL_FIELDS = new HashSet<>(
+            Arrays.asList("x", "y", "width", "height", "block", "rotation", "team", "replace"));
     private static final Set<String> MEMORY_WRITE_FIELDS = new HashSet<>(Arrays.asList("x", "y", "values"));
 
     @Override
@@ -98,6 +100,56 @@ public final class BuildRoutes implements AgentRouteModule {
                     ObjectNode from = AgentApiValidation.object(AgentApiValidation.require(body, "from"), "from");
                     ObjectNode to = AgentApiValidation.object(AgentApiValidation.require(body, "to"), "to");
                     return AgentApiResult.ok(WorldMutationService.removeLink(from, to));
+                })
+                .build());
+
+        router.register(AgentApiRoute.builder()
+                .method("POST")
+                .path("/blocks/fill")
+                .summary("Fill a rectangular region of blocks in one call (max 4096 tiles)")
+                .params(
+                        AgentApiParam.body("x", "int", true, null, "Start tile X"),
+                        AgentApiParam.body("y", "int", true, null, "Start tile Y"),
+                        AgentApiParam.body("width", "int", true, null, "Rectangle width in tiles"),
+                        AgentApiParam.body("height", "int", true, null, "Rectangle height in tiles"),
+                        AgentApiParam.body("block", "string", true, null, "Block name"),
+                        AgentApiParam.body("rotation", "int", false, "0", "Rotation 0-3"),
+                        AgentApiParam.body("team", "string", false, "player team", "Team name or id"),
+                        AgentApiParam.body("replace", "boolean", false, "false", "Replace occupied tiles"))
+                .returns("{x, y, width, height, block, team, placed, skipped}")
+                .handler(call -> {
+                    ObjectNode body = call.bodyObject(FILL_FIELDS);
+                    int x = AgentApiValidation.integer(body, "x");
+                    int y = AgentApiValidation.integer(body, "y");
+                    int width = AgentApiValidation.integer(body, "width");
+                    int height = AgentApiValidation.integer(body, "height");
+                    String block = AgentApiValidation.string(body, "block");
+                    Integer rotation = AgentApiValidation.optionalInteger(body, "rotation");
+                    String team = AgentApiValidation.optionalString(body, "team");
+                    Boolean replace = AgentApiValidation.optionalBool(body, "replace");
+                    return AgentApiResult.ok(WorldMutationService.fillBlocks(
+                            x, y, width, height, block, rotation, team, Boolean.TRUE.equals(replace)));
+                })
+                .build());
+
+        router.register(AgentApiRoute.builder()
+                .method("GET")
+                .path("/logic/read")
+                .summary("Read decoded mlog code, links, ipt, counter, textBuffer, and vars from a processor")
+                .params(
+                        AgentApiParam.query("x", "int", "Processor tile X"),
+                        AgentApiParam.query("y", "int", "Processor tile Y"),
+                        AgentApiParam.query("includeBuiltins", "boolean", "false",
+                                "Include built-in @ constants and variables"))
+                .returns("{x, y, block, team, code, links, ipt, privileged, counter, textBuffer, vars}")
+                .handler(call -> {
+                    if (call.queryParam("x") == null || call.queryParam("y") == null) {
+                        throw AgentApiException.badRequest("Query parameters 'x' and 'y' are required");
+                    }
+                    int x = call.queryInt("x", 0);
+                    int y = call.queryInt("y", 0);
+                    boolean includeBuiltins = call.queryBool("includeBuiltins", false);
+                    return AgentApiResult.ok(WorldMutationService.readLogicDetail(x, y, includeBuiltins));
                 })
                 .build());
 

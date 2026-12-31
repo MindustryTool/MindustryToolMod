@@ -35,8 +35,10 @@ import mindustrytool.features.agentapi.server.AgentMainThreadDispatcher;
 import mindustrytool.features.agentapi.services.AgentChatLog;
 import mindustrytool.features.agentapi.services.AgentCommandLog;
 import mindustrytool.features.agentapi.services.AgentScriptEngine;
+import mindustrytool.features.agentapi.services.DisplayCaptureBridge;
 import mindustrytool.features.agentapi.services.GameLifecycleService;
 import mindustrytool.features.agentapi.services.InstructionProvider;
+import mindustrytool.features.agentapi.services.PlayerInputOverride;
 import mindustrytool.features.agentapi.services.ScreenshotBridge;
 import mindustrytool.features.agentapi.services.SourceRepository;
 import mindustrytool.features.agentapi.services.TickStepper;
@@ -55,6 +57,8 @@ public class AgentApiFeature extends Feature {
     private final AgentApiRouter router = new AgentApiRouter();
     private final Signal<Boolean> gamePaused = Signal.of(false);
     private final Cons<StateChangeEvent> stateListener = event -> syncGamePaused();
+    private final PlayerInputOverride playerInputOverride = new PlayerInputOverride(this::isEnabled);
+    private final DisplayCaptureBridge displayCaptureBridge = new DisplayCaptureBridge(this::isEnabled);
 
     private @Nullable AgentHttpServer server;
     private @Nullable AgentChatLog chatLog;
@@ -278,6 +282,8 @@ public class AgentApiFeature extends Feature {
         this.routerBuilt = true;
 
         nextChatLog.start();
+        playerInputOverride.register();
+        displayCaptureBridge.register();
         if (!stateListenerRegistered) {
             Events.on(StateChangeEvent.class, stateListener);
             stateListenerRegistered = true;
@@ -306,6 +312,8 @@ public class AgentApiFeature extends Feature {
     }
 
     private void stopServer(boolean markStopped) {
+        playerInputOverride.clear();
+        displayCaptureBridge.clearPending();
         if (stateListenerRegistered) {
             Events.remove(StateChangeEvent.class, stateListener);
             stateListenerRegistered = false;
@@ -373,12 +381,12 @@ public class AgentApiFeature extends Feature {
         new ContentRoutes().register(target);
         new WorldRoutes().register(target);
         new BuildRoutes().register(target);
-        new EntityRoutes().register(target);
+        new EntityRoutes(playerInputOverride).register(target);
         new TimeRoutes(activeTickStepper, dispatcher).register(target);
         new GameRoutes(activeLifecycle).register(target);
         new ChatRoutes(activeChatLog).register(target);
         new ScriptRoutes(activeScriptEngine, this::isJsEnabled).register(target);
-        new ScreenshotRoutes(activeScreenshot).register(target);
+        new ScreenshotRoutes(activeScreenshot, displayCaptureBridge).register(target);
         new SourceRoutes(activeSourceRepo).register(target);
         new LogRoutes(commandLog).register(target);
         new BatchRoutes(target).register(target);

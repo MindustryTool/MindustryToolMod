@@ -44,9 +44,23 @@ public final class GameLifecycleService {
 
     public Map<String, Object> newGame(int width, int height, @Nullable String floorName, @Nullable String name,
             @Nullable String coreName) {
+        return newGame(width, height, floorName, name, coreName, null, null);
+    }
+
+    public Map<String, Object> newGame(int width, int height, @Nullable String floorName, @Nullable String name,
+            @Nullable String coreName, @Nullable Integer coreX, @Nullable Integer coreY) {
         if (width < MIN_MAP_SIZE || width > MAX_MAP_SIZE || height < MIN_MAP_SIZE || height > MAX_MAP_SIZE) {
             throw AgentApiException.badRequest(
                     "Map width and height must be between " + MIN_MAP_SIZE + " and " + MAX_MAP_SIZE);
+        }
+        if ((coreX != null) != (coreY != null)) {
+            throw AgentApiException.badRequest("Provide both 'coreX' and 'coreY'");
+        }
+        if (coreX != null && (coreX < 0 || coreX >= width || coreY < 0 || coreY >= height)) {
+            throw AgentApiException.badRequest("Core coordinates out of bounds: " + coreX + "," + coreY);
+        }
+        if (coreX != null && (coreName == null || coreName.trim().isEmpty())) {
+            throw AgentApiException.badRequest("Field 'core' is required when specifying coreX/coreY");
         }
         String resolvedFloorName = floorName != null && !floorName.trim().isEmpty() ? floorName.trim() : "stone";
         Block block = (Block) ContentCatalog.requireByName("block", resolvedFloorName);
@@ -92,13 +106,15 @@ public final class GameLifecycleService {
         result.put("height", height);
         result.put("floor", floor.name);
         if (coreBlock != null) {
-            Tile center = Vars.world.tile(width / 2, height / 2);
-            Call.setTile(center, coreBlock, Team.sharded, 0);
+            int resolvedX = coreX != null ? coreX : width / 2;
+            int resolvedY = coreY != null ? coreY : height / 2;
+            Tile coreTile = Vars.world.tile(resolvedX, resolvedY);
+            Call.setTile(coreTile, coreBlock, Team.sharded, 0);
             result.put("core", coreBlock.name);
-            result.put("coreX", center.x);
-            result.put("coreY", center.y);
-            if (Vars.player != null && center.build instanceof CoreBuild) {
-                ((CoreBuild) center.build).requestSpawn(Vars.player);
+            result.put("coreX", coreTile.x);
+            result.put("coreY", coreTile.y);
+            if (Vars.player != null && coreTile.build instanceof CoreBuild) {
+                ((CoreBuild) coreTile.build).requestSpawn(Vars.player);
             }
         }
         return result;

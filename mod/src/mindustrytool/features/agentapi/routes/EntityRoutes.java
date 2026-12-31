@@ -10,16 +10,29 @@ import mindustrytool.features.agentapi.server.AgentApiResult;
 import mindustrytool.features.agentapi.server.AgentApiRoute;
 import mindustrytool.features.agentapi.server.AgentApiRouter;
 import mindustrytool.features.agentapi.server.AgentApiValidation;
+import mindustrytool.features.agentapi.services.PlayerInputOverride;
 import mindustrytool.features.agentapi.services.WorldMutationService;
 
 public final class EntityRoutes implements AgentRouteModule {
 
     private static final Set<String> MOVE_FIELDS = new HashSet<>(Arrays.asList("x", "y", "tileX", "tileY"));
+    private static final Set<String> INPUT_FIELDS = new HashSet<>(
+            Arrays.asList("x", "y", "tileX", "tileY", "shooting", "ticks", "clear"));
     private static final Set<String> RESPAWN_FIELDS = new HashSet<>(Arrays.asList("team"));
     private static final Set<String> SPAWN_FIELDS = new HashSet<>(Arrays.asList("type", "x", "y", "team", "count"));
     private static final Set<String> KILL_FIELDS = new HashSet<>(
             Arrays.asList("ids", "type", "team", "x", "y", "radius"));
     private static final Set<String> ITEMS_FIELDS = new HashSet<>(Arrays.asList("team", "item", "amount", "mode"));
+
+    private final PlayerInputOverride inputOverride;
+
+    public EntityRoutes() {
+        this(new PlayerInputOverride(() -> false));
+    }
+
+    public EntityRoutes(PlayerInputOverride inputOverride) {
+        this.inputOverride = inputOverride;
+    }
 
     @Override
     public void register(AgentApiRouter router) {
@@ -40,6 +53,33 @@ public final class EntityRoutes implements AgentRouteModule {
                     Integer tileX = AgentApiValidation.optionalInteger(body, "tileX");
                     Integer tileY = AgentApiValidation.optionalInteger(body, "tileY");
                     return AgentApiResult.ok(WorldMutationService.movePlayer(x, y, tileX, tileY));
+                })
+                .build());
+
+        router.register(AgentApiRoute.builder()
+                .method("POST")
+                .path("/player/input")
+                .summary("Override local player aim and shooting for N game ticks (clear=true releases early)")
+                .params(
+                        AgentApiParam.body("x", "number", false, null, "World aim X"),
+                        AgentApiParam.body("y", "number", false, null, "World aim Y"),
+                        AgentApiParam.body("tileX", "int", false, null, "Tile aim X"),
+                        AgentApiParam.body("tileY", "int", false, null, "Tile aim Y"),
+                        AgentApiParam.body("shooting", "boolean", false, null, "Override shooting flag"),
+                        AgentApiParam.body("ticks", "int", false, "3", "Unpaused game ticks to hold (1-600)"),
+                        AgentApiParam.body("clear", "boolean", false, "false", "Release active override immediately"))
+                .returns("{active, remainingTicks, hasAim, x, y, hasShooting, shooting, player}")
+                .handler(call -> {
+                    ObjectNode body = call.bodyObject(INPUT_FIELDS);
+                    Float x = AgentApiValidation.optionalNumber(body, "x");
+                    Float y = AgentApiValidation.optionalNumber(body, "y");
+                    Integer tileX = AgentApiValidation.optionalInteger(body, "tileX");
+                    Integer tileY = AgentApiValidation.optionalInteger(body, "tileY");
+                    Boolean shooting = AgentApiValidation.optionalBool(body, "shooting");
+                    Integer ticks = AgentApiValidation.optionalInteger(body, "ticks");
+                    Boolean clear = AgentApiValidation.optionalBool(body, "clear");
+                    return AgentApiResult.ok(inputOverride.apply(
+                            x, y, tileX, tileY, shooting, ticks, Boolean.TRUE.equals(clear)));
                 })
                 .build());
 

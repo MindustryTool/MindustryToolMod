@@ -38,13 +38,19 @@ class SourceRepositoryTest extends ArcTestEnv {
         File file = new File(srcDir, "Sample.java");
         Files.write(file.toPath(), "alpha\nbeta needle\ngamma\n".getBytes(StandardCharsets.UTF_8));
 
-        SourceRepository repo = new SourceRepository(new File(tempDir, "cache"), () -> "", tempDir::getAbsolutePath);
-        List<Map<String, Object>> hits = repo.search("needle", false, "Sample", 10);
+        SourceRepository repo = new SourceRepository(new File(tempDir, "cache"), () -> "v160.7", tempDir::getAbsolutePath);
+        Map<String, Object> search = repo.search("needle", false, "Sample", 10);
+        assertEquals("v160.7", search.get("version"));
+        assertEquals("local", search.get("source"));
+        List<?> hits = (List<?>) search.get("matches");
         assertEquals(1, hits.size());
-        assertEquals("core/src/Sample.java", hits.get(0).get("path"));
-        assertEquals(2, hits.get(0).get("line"));
+        Map<?, ?> first = (Map<?, ?>) hits.get(0);
+        assertEquals("core/src/Sample.java", first.get("path"));
+        assertEquals(2, first.get("line"));
 
         Map<String, Object> read = repo.readFile("core/src/Sample.java", 2, 3);
+        assertEquals("v160.7", read.get("version"));
+        assertEquals("local", read.get("source"));
         assertEquals(3, read.get("totalLines"));
         List<?> lines = (List<?>) read.get("lines");
         assertEquals(2, lines.size());

@@ -8,6 +8,10 @@ import mindustry.gen.Building;
 import mindustry.world.Tile;
 import mindustry.world.blocks.logic.LogicBlock.LogicBuild;
 import mindustry.world.blocks.logic.LogicBlock.LogicLink;
+import mindustry.world.blocks.logic.LogicDisplay;
+import mindustry.world.blocks.logic.LogicDisplay.LogicDisplayBuild;
+import mindustry.world.blocks.logic.TileableLogicDisplay;
+import mindustry.world.blocks.logic.TileableLogicDisplay.TileableLogicDisplayBuild;
 import mindustry.world.modules.ItemModule;
 
 public final class BuildingMapper {
@@ -56,9 +60,42 @@ public final class BuildingMapper {
             result.put("liquidAmount", build.liquids.currentAmount());
         }
         if (build instanceof LogicBuild) {
-            result.put("links", logicLinks((LogicBuild) build));
+            LogicBuild logic = (LogicBuild) build;
+            result.put("links", logicLinks(logic));
+            result.put("ipt", logic.ipt);
+            result.put("privileged", logic.executor != null && logic.executor.privileged);
+        }
+        if (build instanceof LogicDisplayBuild) {
+            result.put("display", displayInfo((LogicDisplayBuild) build));
         }
         return result;
+    }
+
+    public static Map<String, Object> displayInfo(LogicDisplayBuild display) {
+        LogicDisplayBuild root = display.rootDisplay != null ? display.rootDisplay : display;
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("rootX", root.tile != null ? root.tile.x : -1);
+        info.put("rootY", root.tile != null ? root.tile.y : -1);
+        info.put("bufferInitialized", root.buffer != null);
+        if (root instanceof TileableLogicDisplayBuild && root.block instanceof TileableLogicDisplay) {
+            TileableLogicDisplayBuild tileable = (TileableLogicDisplayBuild) root;
+            TileableLogicDisplay block = (TileableLogicDisplay) root.block;
+            int pixelWidth = tileable.tilesWidth * 32 - block.frameSize * 2;
+            int pixelHeight = tileable.tilesHeight * 32 - block.frameSize * 2;
+            info.put("tilesWidth", tileable.tilesWidth);
+            info.put("tilesHeight", tileable.tilesHeight);
+            info.put("pixelWidth", root.buffer != null ? root.buffer.getWidth() : Math.max(0, pixelWidth));
+            info.put("pixelHeight", root.buffer != null ? root.buffer.getHeight() : Math.max(0, pixelHeight));
+            info.put("rectangular", tileable.rectangular);
+            info.put("tooLarge", tileable.tilesWidth > block.maxDisplayDimensions
+                    || tileable.tilesHeight > block.maxDisplayDimensions);
+            info.put("maxDisplayDimensions", block.maxDisplayDimensions);
+        } else {
+            int size = root.block instanceof LogicDisplay ? ((LogicDisplay) root.block).displaySize : 0;
+            info.put("pixelWidth", root.buffer != null ? root.buffer.getWidth() : size);
+            info.put("pixelHeight", root.buffer != null ? root.buffer.getHeight() : size);
+        }
+        return info;
     }
 
     public static List<Map<String, Object>> logicLinks(LogicBuild build) {

@@ -21,13 +21,13 @@ public final class SourceRoutes implements AgentRouteModule {
         router.register(AgentApiRoute.builder()
                 .method("GET")
                 .path("/source/search")
-                .summary("Search cached Mindustry source files (falls back to reflection offline)")
+                .summary("Search cached Mindustry source files (first call downloads the archive and may take >30s; falls back to reflection offline)")
                 .params(
                         AgentApiParam.query("q", "string", "Search query"),
                         AgentApiParam.query("regex", "boolean", "false", "Treat query as regex"),
                         AgentApiParam.query("path", "string", "Substring filter on relative path"),
                         AgentApiParam.query("limit", "int", "50", "Maximum matches"))
-                .returns("array of {path, line, preview, source?}")
+                .returns("{version, source, matches: [{path, line, preview, source?}]}")
                 .execution(AgentApiExecution.WORKER)
                 .timeout(60_000L)
                 .batchable(false)
@@ -51,7 +51,7 @@ public final class SourceRoutes implements AgentRouteModule {
                         AgentApiParam.query("path", "string", "Relative file path inside repo root"),
                         AgentApiParam.query("start", "int", "1", "First line (1-indexed)"),
                         AgentApiParam.query("end", "int", "300", "Last line (inclusive)"))
-                .returns("{path, start, end, totalLines, lines}")
+                .returns("{version, source, path, start, end, totalLines, lines}")
                 .execution(AgentApiExecution.WORKER)
                 .timeout(60_000L)
                 .batchable(false)

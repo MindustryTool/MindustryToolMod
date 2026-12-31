@@ -8,12 +8,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.File;
+import java.io.IOException;
+import java.net.SocketException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import mindustry.logic.LVar;
 import mindustrytool.features.agentapi.routes.BatchRoutes;
+import mindustrytool.features.agentapi.routes.BuildRoutes;
+import mindustrytool.features.agentapi.routes.EntityRoutes;
+import mindustrytool.features.agentapi.routes.GameRoutes;
+import mindustrytool.features.agentapi.routes.ScreenshotRoutes;
 import mindustrytool.features.agentapi.routes.ScriptRoutes;
+import mindustrytool.features.agentapi.routes.SourceRoutes;
 import mindustrytool.features.agentapi.server.AgentApiCall;
 import mindustrytool.features.agentapi.server.AgentApiException;
 import mindustrytool.features.agentapi.server.AgentApiExecution;
@@ -22,8 +31,15 @@ import mindustrytool.features.agentapi.server.AgentApiParam;
 import mindustrytool.features.agentapi.server.AgentApiResult;
 import mindustrytool.features.agentapi.server.AgentApiRoute;
 import mindustrytool.features.agentapi.server.AgentApiRouter;
+import mindustrytool.features.agentapi.server.AgentHttpServer;
 import mindustrytool.features.agentapi.services.AgentScriptEngine;
+import mindustrytool.features.agentapi.services.DisplayCaptureBridge;
+import mindustrytool.features.agentapi.services.GameLifecycleService;
 import mindustrytool.features.agentapi.services.InstructionProvider;
+import mindustrytool.features.agentapi.services.PlayerInputOverride;
+import mindustrytool.features.agentapi.services.ScreenshotBridge;
+import mindustrytool.features.agentapi.services.SourceRepository;
+import mindustrytool.features.agentapi.services.WorldMutationService;
 import org.junit.jupiter.api.Test;
 import solim.test.ArcTestEnv;
 
@@ -182,5 +198,81 @@ class AgentApiRouterTest extends ArcTestEnv {
         assertFalse(enabledMarkdown.contains("currently disabled"));
 
         engine.dispose();
+    }
+
+    @Test
+    void newRoutesAndParamsAreRegisteredWithExpectedExecutionModes() {
+        AgentApiRouter router = new AgentApiRouter();
+        new BuildRoutes().register(router);
+        new EntityRoutes(new PlayerInputOverride(() -> true)).register(router);
+        new ScreenshotRoutes(new ScreenshotBridge(), new DisplayCaptureBridge(() -> true)).register(router);
+        new GameRoutes(new GameLifecycleService(new File("build/tmp/agent-saves"))).register(router);
+        new SourceRoutes(new SourceRepository(new File("build/tmp/agent-source"), () -> "", () -> "")).register(router);
+
+        AgentApiRouter.Match logicRead = router.resolve("GET", "/logic/read");
+        assertNotNull(logicRead);
+        assertEquals(AgentApiExecution.MAIN, logicRead.route().execution());
+        assertTrue(logicRead.route().batchable());
+
+        AgentApiRouter.Match blocksFill = router.resolve("POST", "/blocks/fill");
+        assertNotNull(blocksFill);
+        assertEquals(AgentApiExecution.MAIN, blocksFill.route().execution());
+        assertTrue(blocksFill.route().batchable());
+
+        AgentApiRouter.Match playerInput = router.resolve("POST", "/player/input");
+        assertNotNull(playerInput);
+        assertEquals(AgentApiExecution.MAIN, playerInput.route().execution());
+        assertTrue(playerInput.route().batchable());
+
+        AgentApiRouter.Match displayCapture = router.resolve("GET", "/display/capture");
+        assertNotNull(displayCapture);
+        assertEquals(AgentApiExecution.WORKER, displayCapture.route().execution());
+        assertFalse(displayCapture.route().batchable());
+
+        AgentApiRouter.Match gameNew = router.resolve("POST", "/game/new");
+        assertNotNull(gameNew);
+        assertTrue(gameNew.route().params().stream().anyMatch(p -> "coreX".equals(p.name())));
+        assertTrue(gameNew.route().params().stream().anyMatch(p -> "coreY".equals(p.name())));
+
+        AgentApiRouter.Match sourceSearch = router.resolve("GET", "/source/search");
+        assertNotNull(sourceSearch);
+        assertTrue(sourceSearch.route().summary().contains("30s"));
+    }
+
+    @Test
+    void clientDisconnectDetectionAndLogicVarSerializationAndCoreValidationWork() {
+        assertTrue(AgentHttpServer.isClientDisconnect(new SocketException("Connection reset")));
+        assertTrue(AgentHttpServer.isClientDisconnect(
+                new RuntimeException(new IOException("An established connection was aborted by the software"))));
+        assertTrue(AgentHttpServer.isClientDisconnect(new IOException("Broken pipe")));
+        assertFalse(AgentHttpServer.isClientDisconnect(new IOException("Disk full")));
+        assertFalse(AgentHttpServer.isClientDisconnect(new IllegalStateException("Bug")));
+
+        LVar num = new LVar("n");
+        num.setnum(42.5);
+        assertEquals(42.5, WorldMutationService.serializeLogicVar(num));
+
+        LVar nan = new LVar("nan");
+        nan.numval = Double.NaN;
+        assertEquals("NaN", WorldMutationService.serializeLogicVar(nan));
+
+        LVar str = new LVar("s");
+        str.setobj("hello");
+        assertEquals("hello", WorldMutationService.serializeLogicVar(str));
+
+        LVar nil = new LVar("nil");
+        nil.setobj(null);
+        assertEquals(null, WorldMutationService.serializeLogicVar(nil));
+
+        GameLifecycleService lifecycle = new GameLifecycleService(new File("build/tmp/agent-saves"));
+        AgentApiException missingY = assertThrows(AgentApiException.class,
+                () -> lifecycle.newGame(64, 64, "stone", "test", "core-shard", 10, null));
+        assertTrue(missingY.getMessage().contains("coreX"));
+        AgentApiException oob = assertThrows(AgentApiException.class,
+                () -> lifecycle.newGame(64, 64, "stone", "test", "core-shard", 99, 10));
+        assertTrue(oob.getMessage().contains("out of bounds"));
+        AgentApiException missingCore = assertThrows(AgentApiException.class,
+                () -> lifecycle.newGame(64, 64, "stone", "test", null, 10, 10));
+        assertTrue(missingCore.getMessage().contains("core"));
     }
 }

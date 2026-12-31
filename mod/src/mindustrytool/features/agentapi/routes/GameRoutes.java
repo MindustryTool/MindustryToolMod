@@ -15,7 +15,7 @@ import mindustrytool.features.agentapi.services.GameLifecycleService;
 public final class GameRoutes implements AgentRouteModule {
 
     private static final Set<String> NEW_FIELDS = new HashSet<>(Arrays.asList("width", "height", "floor", "name",
-            "core"));
+            "core", "coreX", "coreY"));
     private static final Set<String> NAME_FIELDS = new HashSet<>(Arrays.asList("name"));
 
     private final GameLifecycleService lifecycle;
@@ -35,7 +35,9 @@ public final class GameRoutes implements AgentRouteModule {
                         AgentApiParam.body("height", "int", true, null, "Map height (16-500)"),
                         AgentApiParam.body("floor", "string", false, "stone", "Floor block name"),
                         AgentApiParam.body("name", "string", false, "agent-map", "Map name"),
-                        AgentApiParam.body("core", "string", false, null, "Optional core block name to place at center"))
+                        AgentApiParam.body("core", "string", false, null, "Optional core block name to place"),
+                        AgentApiParam.body("coreX", "int", false, null, "Optional core tile X (defaults to width/2)"),
+                        AgentApiParam.body("coreY", "int", false, null, "Optional core tile Y (defaults to height/2)"))
                 .returns("{name, width, height, floor, core?, coreX?, coreY?}")
                 .timeout(30_000L)
                 .batchable(false)
@@ -46,7 +48,9 @@ public final class GameRoutes implements AgentRouteModule {
                     String floor = AgentApiValidation.optionalString(body, "floor");
                     String name = AgentApiValidation.optionalString(body, "name");
                     String core = AgentApiValidation.optionalString(body, "core");
-                    return AgentApiResult.ok(lifecycle.newGame(width, height, floor, name, core));
+                    Integer coreX = AgentApiValidation.optionalInteger(body, "coreX");
+                    Integer coreY = AgentApiValidation.optionalInteger(body, "coreY");
+                    return AgentApiResult.ok(lifecycle.newGame(width, height, floor, name, core, coreX, coreY));
                 })
                 .build());
 

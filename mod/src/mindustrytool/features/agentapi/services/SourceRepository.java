@@ -71,7 +71,7 @@ public final class SourceRepository {
                 .build();
     }
 
-    public List<Map<String, Object>> search(String query, boolean regex, @Nullable String pathFilter, int limit) {
+    public Map<String, Object> search(String query, boolean regex, @Nullable String pathFilter, int limit) {
         if (query == null || query.isEmpty()) {
             throw AgentApiException.badRequest("Query parameter 'q' is required");
         }
@@ -79,23 +79,30 @@ public final class SourceRepository {
         Pattern pattern = compilePattern(query, regex);
         String normalizedFilter = pathFilter != null ? pathFilter.replace('\\', '/').toLowerCase() : "";
 
-        File root = resolveRootOfflineSafe();
-        if (root == null) {
-            return searchReflection(pattern, capped);
+        ResolvedRoot resolved = resolveRootOfflineSafe();
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("version", resolved.version);
+        if (resolved.root == null) {
+            response.put("source", "reflection");
+            response.put("matches", searchReflection(pattern, capped));
+            return response;
         }
         List<Map<String, Object>> matches = new ArrayList<>();
         try {
-            String rootCanonical = root.getCanonicalPath();
-            searchDir(root, rootCanonical, pattern, normalizedFilter, capped, matches);
+            String rootCanonical = resolved.root.getCanonicalPath();
+            searchDir(resolved.root, rootCanonical, pattern, normalizedFilter, capped, matches);
+            response.put("source", resolved.source);
+            response.put("matches", matches);
         } catch (IOException e) {
-            return searchReflection(pattern, capped);
+            response.put("source", "reflection");
+            response.put("matches", searchReflection(pattern, capped));
         }
-        return matches;
+        return response;
     }
 
     public Map<String, Object> readFile(String relativePath, int startLine, int endLine) {
-        File root = resolveRootOrThrow();
-        File target = resolveSafeFile(root, relativePath);
+        ResolvedRoot resolved = resolveRootOrThrow();
+        File target = resolveSafeFile(resolved.root, relativePath);
         if (!target.exists() || !target.isFile()) {
             throw AgentApiException.notFound("Source file not found: " + relativePath);
         }
@@ -122,6 +129,8 @@ public final class SourceRepository {
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
+        result.put("version", resolved.version);
+        result.put("source", resolved.source);
         result.put("path", normalizeRelative(relativePath));
         result.put("start", start);
         result.put("end", Math.min(end, total));
@@ -177,32 +186,32 @@ public final class SourceRepository {
         return "master";
     }
 
-    private @Nullable File resolveRootOfflineSafe() {
+    private ResolvedRoot resolveRootOfflineSafe() {
+        String version = resolveVersionTag(versionOverride.get());
         File local = localRoot();
         if (local != null) {
-            return local;
+            return new ResolvedRoot(local, version, "local");
         }
-        String version = resolveVersionTag(versionOverride.get());
         File versionDir = new File(cacheRoot, version);
         if (hasFiles(versionDir)) {
-            return unwrapSingleDir(versionDir);
+            return new ResolvedRoot(unwrapSingleDir(versionDir), version, "cache");
         }
         try {
             downloadAndExtract(version, versionDir);
             if (hasFiles(versionDir)) {
-                return unwrapSingleDir(versionDir);
+                return new ResolvedRoot(unwrapSingleDir(versionDir), version, "cache");
             }
         } catch (Exception ignored) {
         }
-        return null;
+        return new ResolvedRoot(null, version, "reflection");
     }
 
-    private File resolveRootOrThrow() {
-        File root = resolveRootOfflineSafe();
-        if (root == null) {
+    private ResolvedRoot resolveRootOrThrow() {
+        ResolvedRoot resolved = resolveRootOfflineSafe();
+        if (resolved.root == null) {
             throw AgentApiException.unavailable("Source repository is not available offline");
         }
-        return root;
+        return resolved;
     }
 
     private @Nullable File localRoot() {
@@ -229,35 +238,78 @@ public final class SourceRepository {
         if (archive == null || archive.length == 0) {
             throw new IOException("Empty archive downloaded for " + version);
         }
-        if (!targetDir.exists() && !targetDir.mkdirs()) {
-            throw new IOException("Failed to create source cache dir: " + targetDir);
+        if (!cacheRoot.exists() && !cacheRoot.mkdirs()) {
+            throw new IOException("Failed to create source cache root: " + cacheRoot);
         }
-        String canonicalRoot = targetDir.getCanonicalPath() + File.separator;
-        byte[] buffer = new byte[8192];
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                File out = new File(targetDir, entry.getName());
-                String canonicalOut = out.getCanonicalPath();
-                if (!canonicalOut.startsWith(canonicalRoot)) {
-                    throw new IOException("Blocked zip entry outside root: " + entry.getName());
-                }
-                if (entry.isDirectory()) {
-                    out.mkdirs();
-                } else if (isSourceEntry(entry.getName())) {
-                    File parent = out.getParentFile();
-                    if (parent != null && !parent.exists()) {
-                        parent.mkdirs();
+        File tempDir = new File(cacheRoot, version + ".tmp");
+        deleteRecursively(tempDir);
+        if (!tempDir.mkdirs()) {
+            throw new IOException("Failed to create temp source cache dir: " + tempDir);
+        }
+        try {
+            String canonicalRoot = tempDir.getCanonicalPath() + File.separator;
+            byte[] buffer = new byte[8192];
+            try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(archive))) {
+                ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    File out = new File(tempDir, entry.getName());
+                    String canonicalOut = out.getCanonicalPath();
+                    if (!canonicalOut.startsWith(canonicalRoot)) {
+                        throw new IOException("Blocked zip entry outside root: " + entry.getName());
                     }
-                    try (OutputStream stream = new FileOutputStream(out)) {
-                        int read;
-                        while ((read = zip.read(buffer)) != -1) {
-                            stream.write(buffer, 0, read);
+                    if (entry.isDirectory()) {
+                        out.mkdirs();
+                    } else if (isSourceEntry(entry.getName())) {
+                        File parent = out.getParentFile();
+                        if (parent != null && !parent.exists()) {
+                            parent.mkdirs();
+                        }
+                        try (OutputStream stream = new FileOutputStream(out)) {
+                            int read;
+                            while ((read = zip.read(buffer)) != -1) {
+                                stream.write(buffer, 0, read);
+                            }
                         }
                     }
+                    zip.closeEntry();
                 }
-                zip.closeEntry();
             }
+            if (!hasFiles(targetDir)) {
+                deleteRecursively(targetDir);
+                if (!tempDir.renameTo(targetDir)) {
+                    throw new IOException("Failed to finalize source cache dir: " + targetDir);
+                }
+            } else {
+                deleteRecursively(tempDir);
+            }
+        } catch (Exception e) {
+            deleteRecursively(tempDir);
+            throw e;
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (!file.exists()) {
+            return;
+        }
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        file.delete();
+    }
+
+    private static final class ResolvedRoot {
+        final @Nullable File root;
+        final String version;
+        final String source;
+
+        ResolvedRoot(@Nullable File root, String version, String source) {
+            this.root = root;
+            this.version = version;
+            this.source = source;
         }
     }
 

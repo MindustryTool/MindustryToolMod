@@ -13,6 +13,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -253,10 +254,20 @@ public final class AgentHttpServer {
             } catch (SocketTimeoutException e) {
                 status = 408;
                 responsePreview = writeError(output, 408, "request_timeout", "Request read timed out", null);
+            } catch (IOException e) {
+                Log.debug("Agent API client disconnected during @ @: @", method, logPath, e.getMessage());
+                status = status > 0 ? status : 499;
+                responsePreview = "[client_disconnected]";
             } catch (Throwable t) {
-                Log.err("Agent API request failed: " + method + " " + logPath, t);
-                status = 500;
-                responsePreview = writeError(output, 500, "internal_error", "Internal server error", null);
+                if (isClientDisconnect(t)) {
+                    Log.debug("Agent API client disconnected during @ @: @", method, logPath, t.getMessage());
+                    status = status > 0 ? status : 499;
+                    responsePreview = "[client_disconnected]";
+                } else {
+                    Log.err("Agent API request failed: " + method + " " + logPath, t);
+                    status = 500;
+                    responsePreview = writeError(output, 500, "internal_error", "Internal server error", null);
+                }
             }
         } catch (IOException ignored) {
             shouldLog = !method.isEmpty();
@@ -499,6 +510,28 @@ public final class AgentHttpServer {
             String fallback = "{\"ok\":false,\"error\":{\"code\":\"" + code + "\"}}";
             return fallback.getBytes(StandardCharsets.UTF_8);
         }
+    }
+
+    public static boolean isClientDisconnect(Throwable throwable) {
+        Throwable cursor = throwable;
+        while (cursor != null) {
+            if (cursor instanceof SocketException) {
+                return true;
+            }
+            if (cursor instanceof IOException) {
+                String message = cursor.getMessage();
+                if (message != null) {
+                    String lower = message.toLowerCase(Locale.ROOT);
+                    if (lower.contains("broken pipe")
+                            || lower.contains("connection reset")
+                            || lower.contains("connection was aborted")) {
+                        return true;
+                    }
+                }
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
     }
 
     private static String reasonPhrase(int status) {

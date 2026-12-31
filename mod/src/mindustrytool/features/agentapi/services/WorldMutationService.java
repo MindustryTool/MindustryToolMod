@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import mindustry.Vars;
+import mindustry.ctype.UnlockableContent;
 import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Call;
@@ -19,6 +20,7 @@ import mindustry.gen.Groups;
 import mindustry.gen.Player;
 import mindustry.gen.Unit;
 import mindustry.logic.LAssembler;
+import mindustry.logic.LExecutor;
 import mindustry.logic.LStatement;
 import mindustry.logic.LStatements.InvalidStatement;
 import mindustry.logic.LVar;
@@ -372,6 +374,133 @@ public final class WorldMutationService {
         }
         core.requestSpawn(player);
         return playerState();
+    }
+
+    public static final int MAX_FILL_AREA = 4096;
+
+    public static Map<String, Object> fillBlocks(int x, int y, int width, int height, String blockName,
+            @Nullable Integer rotationOpt, @Nullable String teamName, boolean replace) {
+        TileMapper.requireGame();
+        if (width < 1 || height < 1) {
+            throw AgentApiException.badRequest("Field 'width' and 'height' must be at least 1");
+        }
+        long area = (long) width * (long) height;
+        if (area > MAX_FILL_AREA) {
+            throw AgentApiException.badRequest("Fill area exceeds max of " + MAX_FILL_AREA + " tiles");
+        }
+        Block block = requireBlock(blockName);
+        int rotation = rotationOpt != null ? Math.floorMod(rotationOpt, 4) : 0;
+        Team team = parseTeam(teamName, defaultTeam());
+        int step = Math.max(1, block.size);
+        int placed = 0;
+        int skipped = 0;
+
+        for (int dy = 0; dy < height; dy += step) {
+            for (int dx = 0; dx < width; dx += step) {
+                Tile tile = TileMapper.requireTile(x + dx, y + dy);
+                Block current = tile.block();
+                if (!current.isAir() && current != block && !replace) {
+                    skipped++;
+                    continue;
+                }
+                if (current != block || tile.team() != team
+                        || (tile.build != null && tile.build.rotation != rotation)) {
+                    Call.setTile(tile, block, team, rotation);
+                }
+                placed++;
+            }
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("x", x);
+        summary.put("y", y);
+        summary.put("width", width);
+        summary.put("height", height);
+        summary.put("block", block.name);
+        summary.put("team", team.name);
+        summary.put("placed", placed);
+        summary.put("skipped", skipped);
+        return summary;
+    }
+
+    public static Map<String, Object> readLogicDetail(int x, int y, boolean includeBuiltins) {
+        Building build = TileMapper.requireBuilding(x, y);
+        if (!(build instanceof LogicBuild)) {
+            throw AgentApiException.badRequest("Building at " + x + "," + y + " is not a logic processor");
+        }
+        LogicBuild logic = (LogicBuild) build;
+        Map<String, Object> entry = readLogicProcessor(logic);
+        entry.put("ipt", logic.ipt);
+        LExecutor executor = logic.executor;
+        entry.put("privileged", executor != null && executor.privileged);
+        entry.put("counter", executor != null && executor.counter != null ? executor.counter.numi() : 0);
+        entry.put("textBuffer", executor != null && executor.textBuffer != null ? executor.textBuffer.toString() : "");
+        Map<String, Object> vars = new LinkedHashMap<>();
+        if (executor != null && executor.vars != null) {
+            for (LVar var : executor.vars) {
+                if (var == null || var.name == null || var.name.isEmpty()) {
+                    continue;
+                }
+                boolean isBuiltin = var.constant || var.name.startsWith("@");
+                if (isBuiltin && !includeBuiltins) {
+                    continue;
+                }
+                if (var.name.startsWith("___")) {
+                    continue;
+                }
+                vars.put(var.name, serializeLogicVar(var));
+            }
+        }
+        entry.put("vars", vars);
+        return entry;
+    }
+
+    public static @Nullable Object serializeLogicVar(LVar var) {
+        if (!var.isobj) {
+            double num = var.numval;
+            if (Double.isNaN(num) || Double.isInfinite(num)) {
+                return String.valueOf(num);
+            }
+            return num;
+        }
+        return serializeLogicObject(var.objval);
+    }
+
+    public static @Nullable Object serializeLogicObject(@Nullable Object obj) {
+        if (obj == null) {
+            return null;
+        }
+        if (obj instanceof String || obj instanceof Boolean || obj instanceof Number) {
+            return obj;
+        }
+        if (obj instanceof Building) {
+            Building building = (Building) obj;
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("type", "building");
+            map.put("block", building.block != null ? building.block.name : null);
+            map.put("x", building.tile != null ? building.tile.x : -1);
+            map.put("y", building.tile != null ? building.tile.y : -1);
+            map.put("team", building.team != null ? building.team.name : null);
+            return map;
+        }
+        if (obj instanceof Unit) {
+            Unit unit = (Unit) obj;
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("type", "unit");
+            map.put("id", unit.id());
+            map.put("unitType", unit.type != null ? unit.type.name : null);
+            map.put("x", unit.x);
+            map.put("y", unit.y);
+            map.put("team", unit.team != null ? unit.team.name : null);
+            return map;
+        }
+        if (obj instanceof UnlockableContent) {
+            UnlockableContent content = (UnlockableContent) obj;
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("type", content.getContentType().name());
+            map.put("name", content.name);
+            return map;
+        }
+        return String.valueOf(obj);
     }
 
     public static Map<String, Object> readLogicProcessor(LogicBuild logic) {
