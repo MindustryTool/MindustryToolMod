@@ -3,7 +3,6 @@ package mindustrytool.features.agentapi.server;
 import arc.util.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +38,7 @@ public final class AgentApiRouter {
         }
         routes.add(route);
         compiled.add(new CompiledRoute(route));
-        Collections.sort(compiled, Comparator.comparingInt((CompiledRoute c) -> c.staticSegments).reversed());
+        Collections.sort(compiled, (a, b) -> Integer.compare(b.staticSegments, a.staticSegments));
     }
 
     public List<AgentApiRoute> routes() {
