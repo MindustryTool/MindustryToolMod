@@ -7,6 +7,7 @@ import arc.graphics.Color;
 import arc.scene.Element;
 import arc.util.Log;
 import mindustry.Vars;
+import mindustry.gen.Icon;
 import mindustry.ui.Styles;
 import mindustrytool.components.FileIcon;
 import solim.core.Component;
@@ -21,6 +22,11 @@ public class WebFeatureCard extends Component {
 
     @Override
     protected Element build() {
+
+        boolean localTool = webFeature.isLocalTool();
+        String tooltipText = localTool
+                ? Core.bundle.get("web-feature.button.open-tool")
+                : Core.bundle.get("web-feature.button.open", "Open in browser");
 
         return card(Styles.black8).name("WebFeatureCard-" + webFeature.getId())
                 .props(height(unit(60)), prefHeight(unit(60)), growX(), rounded(unit(4)), border(1.5f, Color.darkGray),
@@ -40,9 +46,9 @@ public class WebFeatureCard extends Component {
                             button(this::openWebFeature)
                                     .props(style(Styles.clearNonei), size(unit(11)), prefWidth(unit(11)),
                                             prefHeight(unit(11)),
-                                            tooltip(Core.bundle.get("web-feature.button.open", "Open in browser")))
-                                    .children(() -> icon(FileIcon.of("external-link.png")).props(size(unit(7)),
-                                            prefWidth(unit(7)), prefHeight(unit(7))));
+                                            tooltip(tooltipText))
+                                    .children(() -> icon(localTool ? Icon.rightOpen : FileIcon.of("external-link.png"))
+                                            .props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
                         });
 
                         text(webFeature.getDescription())
@@ -56,6 +62,12 @@ public class WebFeatureCard extends Component {
     }
 
     private void openWebFeature() {
+        Runnable action = webFeature.getAction();
+        if (action != null) {
+            action.run();
+            return;
+        }
+        
         try {
             if (!Core.app.openURI(webFeature.getUrl())) {
                 copyUrlToClipboard();
