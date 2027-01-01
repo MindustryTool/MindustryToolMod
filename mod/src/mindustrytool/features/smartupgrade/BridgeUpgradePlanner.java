@@ -11,12 +11,12 @@ import mindustry.content.Blocks;
 import mindustry.entities.units.BuildPlan;
 import mindustry.game.Team;
 import mindustry.gen.Building;
+import mindustry.world.Block;
 import mindustry.world.Build;
 import mindustry.world.Tile;
 import mindustry.world.blocks.distribution.DirectionBridge;
 import mindustry.world.blocks.distribution.ItemBridge;
-import mindustry.world.Block;
-import mindustrytool.features.smartupgrade.SmartUpgradeFeature.BlockGroup;
+import mindustrytool.features.smartupgrade.UpgradeTopology.BlockGroup;
 
 final class BridgeUpgradePlanner {
 
@@ -43,6 +43,23 @@ final class BridgeUpgradePlanner {
             this.updatedCount = updatedCount;
             this.removedCount = removedCount;
             this.skippedSegments = skippedSegments;
+        }
+    }
+
+    private static final class BridgeGraph {
+        final ObjectMap<Building, Building> outgoing = new ObjectMap<>();
+        final ObjectMap<Building, Seq<Building>> incoming = new ObjectMap<>();
+
+        void addEdge(Building from, Building to) {
+            outgoing.put(from, to);
+            Seq<Building> sources = incoming.get(to);
+            if (sources == null) {
+                sources = new Seq<>();
+                incoming.put(to, sources);
+            }
+            if (!sources.contains(from, true)) {
+                sources.add(from);
+            }
         }
     }
 
@@ -80,6 +97,58 @@ final class BridgeUpgradePlanner {
         }
     }
 
+    private static final class SegmentPlanBatch {
+        final Seq<PlannedSegment> segments = new Seq<>();
+        final ObjectSet<Building> skippedNodes = new ObjectSet<>();
+        int skippedCount;
+    }
+
+    private static final class PlanEmitter {
+        final Seq<BuildPlan> breakPlans = new Seq<>();
+        final Seq<BuildPlan> placePlans = new Seq<>();
+        final IntSet emittedBreaks = new IntSet();
+        final IntSet emittedPlaces = new IntSet();
+        final int maxUpdates;
+        int totalEmitted;
+        int updatedCount;
+        int removedCount;
+
+        PlanEmitter(int maxUpdates) {
+            this.maxUpdates = maxUpdates;
+        }
+
+        boolean canFit(int cost) {
+            return totalEmitted + cost <= maxUpdates;
+        }
+
+        void emitBreak(BuildPlan plan) {
+            if (emittedBreaks.add(Point2.pack(plan.x, plan.y))) {
+                breakPlans.add(plan);
+                totalEmitted++;
+                removedCount++;
+            }
+        }
+
+        void emitPlace(BuildPlan plan) {
+            if (emittedPlaces.add(Point2.pack(plan.x, plan.y))) {
+                placePlans.add(plan);
+                totalEmitted++;
+                updatedCount++;
+            }
+        }
+
+        boolean hasPlace(int x, int y) {
+            return emittedPlaces.contains(Point2.pack(x, y));
+        }
+
+        BridgeUpgradePlan build(int skippedSegments) {
+            Seq<BuildPlan> allPlans = new Seq<>(breakPlans.size + placePlans.size);
+            allPlans.addAll(breakPlans);
+            allPlans.addAll(placePlans);
+            return new BridgeUpgradePlan(allPlans, updatedCount, removedCount, skippedSegments);
+        }
+    }
+
     private BridgeUpgradePlanner() {
     }
 
@@ -95,205 +164,17 @@ final class BridgeUpgradePlanner {
             return new BridgeUpgradePlan(new Seq<>(), 0, 0, 0);
         }
 
-        int targetRange = getBridgeRange(targetBlock);
-        int targetSize = targetBlock.size;
-        boolean targetIsDirectional = targetBlock instanceof DirectionBridge;
-
-        ObjectSet<Building> eligibleSet = new ObjectSet<>();
-        for (Building bridge : bridges) {
-            if (bridge != null && bridge.tile != null && bridge.team == team
-                    && bridge.block.size == targetSize
-                    && (!onlySameType || bridge.block == startBlock)) {
-                eligibleSet.add(bridge);
-            }
-        }
-
-        if (eligibleSet.isEmpty()) {
+        ObjectSet<Building> eligible = collectEligible(bridges, startBlock, targetBlock.size, team, onlySameType);
+        if (eligible.isEmpty()) {
             return new BridgeUpgradePlan(new Seq<>(), 0, 0, 0);
         }
 
-        ObjectMap<Building, Building> outgoing = new ObjectMap<>();
-        ObjectMap<Building, Seq<Building>> incoming = new ObjectMap<>();
+        BridgeGraph graph = buildBridgeGraph(bridges, group, team);
+        ObjectSet<Building> pinned = classifyPinnedNodes(eligible, graph, group);
+        SegmentPlanBatch batch = planSegments(pinned, eligible, graph, targetBlock, team);
+        propagateSkippedSegments(batch);
 
-        for (Building bridge : bridges) {
-            if (bridge == null || bridge.tile == null || bridge.team != team) {
-                continue;
-            }
-            Building out = SmartUpgradeFeature.getOutgoingBridge(bridge, group, team);
-            if (out != null && out != bridge) {
-                outgoing.put(bridge, out);
-                Seq<Building> list = incoming.get(out);
-                if (list == null) {
-                    list = new Seq<>();
-                    incoming.put(out, list);
-                }
-                if (!list.contains(bridge, true)) {
-                    list.add(bridge);
-                }
-            }
-        }
-
-        ObjectSet<Building> pinned = new ObjectSet<>();
-        for (Building bridge : eligibleSet) {
-            if (!isPassThrough(bridge, group, eligibleSet, outgoing, incoming)) {
-                pinned.add(bridge);
-            }
-        }
-
-        ensureCyclesPinned(eligibleSet, outgoing, pinned);
-
-        Seq<PlannedSegment> plannedSegments = new Seq<>();
-        Seq<Building[]> skippedPairs = new Seq<>();
-        ObjectSet<Building> skippedNodes = new ObjectSet<>();
-        IntSet reservedTiles = new IntSet();
-        IntSet plannedAnchorCoords = new IntSet();
-
-        for (Building start : pinned) {
-            Building firstOut = outgoing.get(start);
-            if (firstOut == null || !eligibleSet.contains(firstOut)) {
-                continue;
-            }
-
-            Seq<Building> chain = extractChain(start, firstOut, outgoing, eligibleSet, pinned);
-            if (chain.size < 2) {
-                continue;
-            }
-
-            if (allMatchBlock(chain, targetBlock)) {
-                continue;
-            }
-
-            Building end = chain.peek();
-            PlannedSegment segment = planSegment(
-                    chain,
-                    targetBlock,
-                    targetRange,
-                    targetIsDirectional,
-                    team,
-                    reservedTiles,
-                    plannedAnchorCoords);
-            if (segment == null) {
-                skippedPairs.add(new Building[]{start, end});
-                for (Building node : chain) {
-                    skippedNodes.add(node);
-                }
-            } else {
-                plannedSegments.add(segment);
-                reservedTiles.addAll(segment.newTileCoords);
-                for (Point2 anchor : segment.anchors) {
-                    plannedAnchorCoords.add(Point2.pack(anchor.x, anchor.y));
-                }
-            }
-        }
-
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (int i = plannedSegments.size - 1; i >= 0; i--) {
-                PlannedSegment seg = plannedSegments.get(i);
-                if (skippedNodes.contains(seg.start) || skippedNodes.contains(seg.end)) {
-                    plannedSegments.remove(i);
-                    skippedPairs.add(new Building[]{seg.start, seg.end});
-                    for (Building node : seg.chain) {
-                        if (skippedNodes.add(node)) {
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        int skippedSegments = skippedPairs.size;
-
-        ObjectMap<Building, Integer> incomingDirByEnd = new ObjectMap<>();
-        ObjectSet<Building> hasPlannedOutgoing = new ObjectSet<>();
-        ObjectSet<Building> hasAnyPlannedIncoming = new ObjectSet<>();
-        for (PlannedSegment seg : plannedSegments) {
-            hasPlannedOutgoing.add(seg.start);
-            hasAnyPlannedIncoming.add(seg.end);
-            if (!incomingDirByEnd.containsKey(seg.end)) {
-                incomingDirByEnd.put(seg.end, seg.dir);
-            }
-        }
-
-        Seq<BuildPlan> breakPlans = new Seq<>();
-        Seq<BuildPlan> placePlans = new Seq<>();
-        IntSet emittedBreakCoords = new IntSet();
-        IntSet emittedPlaceCoords = new IntSet();
-
-        int totalEmitted = 0;
-        int updatedCount = 0;
-        int removedCount = 0;
-
-        for (PlannedSegment seg : plannedSegments) {
-            boolean needsTerminal = !hasPlannedOutgoing.contains(seg.end) && seg.end.block != targetBlock;
-            int terminalRotation = resolveTerminalRotation(
-                    seg.end, targetIsDirectional, incomingDirByEnd.get(seg.end));
-            BuildPlan terminalPlan = needsTerminal
-                    ? new BuildPlan(seg.end.tileX(), seg.end.tileY(), terminalRotation, targetBlock, null)
-                    : null;
-            int extraCost = needsTerminal && !emittedPlaceCoords.contains(Point2.pack(seg.end.tileX(), seg.end.tileY()))
-                    ? 1
-                    : 0;
-            if (totalEmitted + seg.totalPlans() + extraCost > maxUpdates) {
-                continue;
-            }
-            for (BuildPlan bp : seg.breakPlans) {
-                int packed = Point2.pack(bp.x, bp.y);
-                if (emittedBreakCoords.add(packed)) {
-                    breakPlans.add(bp);
-                    totalEmitted++;
-                    removedCount++;
-                }
-            }
-            for (BuildPlan pp : seg.placePlans) {
-                int packed = Point2.pack(pp.x, pp.y);
-                if (emittedPlaceCoords.add(packed)) {
-                    placePlans.add(pp);
-                    totalEmitted++;
-                    updatedCount++;
-                }
-            }
-            if (terminalPlan != null) {
-                int packed = Point2.pack(terminalPlan.x, terminalPlan.y);
-                if (emittedPlaceCoords.add(packed)) {
-                    placePlans.add(terminalPlan);
-                    totalEmitted++;
-                    updatedCount++;
-                }
-            }
-        }
-
-        for (Building bridge : pinned) {
-            if (skippedNodes.contains(bridge)
-                    || hasPlannedOutgoing.contains(bridge)
-                    || hasAnyPlannedIncoming.contains(bridge)
-                    || bridge.block == targetBlock) {
-                continue;
-            }
-            if (totalEmitted + 1 > maxUpdates) {
-                break;
-            }
-            int bx = bridge.tileX();
-            int by = bridge.tileY();
-            int packed = Point2.pack(bx, by);
-            if (emittedPlaceCoords.contains(packed)) {
-                continue;
-            }
-            int rotation = resolveTerminalRotation(bridge, targetIsDirectional, incomingDirByEnd.get(bridge));
-            BuildPlan terminalPlan = new BuildPlan(bx, by, rotation, targetBlock, null);
-            if (canReplaceAt(bx, by, rotation, targetBlock, null, team)) {
-                emittedPlaceCoords.add(packed);
-                placePlans.add(terminalPlan);
-                totalEmitted++;
-                updatedCount++;
-            }
-        }
-
-        Seq<BuildPlan> allPlans = new Seq<>(breakPlans.size + placePlans.size);
-        allPlans.addAll(breakPlans);
-        allPlans.addAll(placePlans);
-        return new BridgeUpgradePlan(allPlans, updatedCount, removedCount, skippedSegments);
+        return emitPlans(pinned, batch, targetBlock, team, maxUpdates);
     }
 
     static int getBridgeRange(@Nullable Block block) {
@@ -306,44 +187,82 @@ final class BridgeUpgradePlanner {
         return 0;
     }
 
+    private static ObjectSet<Building> collectEligible(
+            Seq<Building> bridges,
+            Block startBlock,
+            int targetSize,
+            Team team,
+            boolean onlySameType) {
+        ObjectSet<Building> eligible = new ObjectSet<>();
+        for (Building bridge : bridges) {
+            if (bridge != null && bridge.tile != null && bridge.team == team
+                    && bridge.block.size == targetSize
+                    && (!onlySameType || bridge.block == startBlock)) {
+                eligible.add(bridge);
+            }
+        }
+        return eligible;
+    }
+
+    private static BridgeGraph buildBridgeGraph(Seq<Building> bridges, BlockGroup group, Team team) {
+        BridgeGraph graph = new BridgeGraph();
+        for (Building bridge : bridges) {
+            if (bridge == null || bridge.tile == null || bridge.team != team) {
+                continue;
+            }
+            Building out = UpgradeTopology.getOutgoingBridge(bridge, group, team);
+            if (out != null && out != bridge) {
+                graph.addEdge(bridge, out);
+            }
+        }
+        return graph;
+    }
+
+    private static ObjectSet<Building> classifyPinnedNodes(
+            ObjectSet<Building> eligible,
+            BridgeGraph graph,
+            BlockGroup group) {
+        ObjectSet<Building> pinned = new ObjectSet<>();
+        for (Building bridge : eligible) {
+            if (!isPassThrough(bridge, group, eligible, graph)) {
+                pinned.add(bridge);
+            }
+        }
+        ensureCyclesPinned(eligible, graph.outgoing, pinned);
+        return pinned;
+    }
+
     private static boolean isPassThrough(
             Building bridge,
             BlockGroup group,
-            ObjectSet<Building> eligibleSet,
-            ObjectMap<Building, Building> outgoing,
-            ObjectMap<Building, Seq<Building>> incoming) {
-        Seq<Building> inList = incoming.get(bridge);
+            ObjectSet<Building> eligible,
+            BridgeGraph graph) {
+        Seq<Building> inList = graph.incoming.get(bridge);
         if (inList == null || inList.size != 1) {
             return false;
         }
         Building prev = inList.first();
-        Building next = outgoing.get(bridge);
-        if (prev == null || next == null) {
-            return false;
-        }
-        if (!eligibleSet.contains(prev) || !eligibleSet.contains(next)) {
+        Building next = graph.outgoing.get(bridge);
+        if (prev == null || next == null || !eligible.contains(prev) || !eligible.contains(next)) {
             return false;
         }
         int dirIn = cardinalDir(bridge.tileX() - prev.tileX(), bridge.tileY() - prev.tileY());
         int dirOut = cardinalDir(next.tileX() - bridge.tileX(), next.tileY() - bridge.tileY());
-        if (dirIn == -1 || dirIn != dirOut) {
-            return false;
-        }
-        return !SmartUpgradeFeature.hasSideConnection(bridge, group);
+        return dirIn != -1 && dirIn == dirOut && !UpgradeTopology.hasSideConnection(bridge, group);
     }
 
     private static void ensureCyclesPinned(
-            ObjectSet<Building> eligibleSet,
+            ObjectSet<Building> eligible,
             ObjectMap<Building, Building> outgoing,
             ObjectSet<Building> pinned) {
         ObjectSet<Building> visited = new ObjectSet<>();
-        for (Building start : eligibleSet) {
+        for (Building start : eligible) {
             if (pinned.contains(start) || visited.contains(start)) {
                 continue;
             }
             ObjectSet<Building> trail = new ObjectSet<>();
             Building cur = start;
-            while (cur != null && eligibleSet.contains(cur) && !pinned.contains(cur) && !visited.contains(cur)) {
+            while (cur != null && eligible.contains(cur) && !pinned.contains(cur) && !visited.contains(cur)) {
                 if (!trail.add(cur)) {
                     pinned.add(cur);
                     break;
@@ -356,11 +275,161 @@ final class BridgeUpgradePlanner {
         }
     }
 
+    private static SegmentPlanBatch planSegments(
+            ObjectSet<Building> pinned,
+            ObjectSet<Building> eligible,
+            BridgeGraph graph,
+            Block targetBlock,
+            Team team) {
+        SegmentPlanBatch batch = new SegmentPlanBatch();
+        IntSet reservedTiles = new IntSet();
+        IntSet plannedAnchorCoords = new IntSet();
+        int targetRange = getBridgeRange(targetBlock);
+        boolean targetIsDirectional = targetBlock instanceof DirectionBridge;
+
+        for (Building start : pinned) {
+            Building firstOut = graph.outgoing.get(start);
+            if (firstOut == null || !eligible.contains(firstOut)) {
+                continue;
+            }
+
+            Seq<Building> chain = extractChain(start, firstOut, graph.outgoing, eligible, pinned);
+            if (chain.size < 2 || allMatchBlock(chain, targetBlock)) {
+                continue;
+            }
+
+            PlannedSegment segment = planSegment(
+                    chain,
+                    targetBlock,
+                    targetRange,
+                    targetIsDirectional,
+                    team,
+                    reservedTiles,
+                    plannedAnchorCoords);
+            if (segment == null) {
+                batch.skippedCount++;
+                for (Building node : chain) {
+                    batch.skippedNodes.add(node);
+                }
+                continue;
+            }
+
+            batch.segments.add(segment);
+            reservedTiles.addAll(segment.newTileCoords);
+            for (Point2 anchor : segment.anchors) {
+                plannedAnchorCoords.add(Point2.pack(anchor.x, anchor.y));
+            }
+        }
+        return batch;
+    }
+
+    private static void propagateSkippedSegments(SegmentPlanBatch batch) {
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int i = batch.segments.size - 1; i >= 0; i--) {
+                PlannedSegment seg = batch.segments.get(i);
+                if (!batch.skippedNodes.contains(seg.start) && !batch.skippedNodes.contains(seg.end)) {
+                    continue;
+                }
+                batch.segments.remove(i);
+                batch.skippedCount++;
+                for (Building node : seg.chain) {
+                    if (batch.skippedNodes.add(node)) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    private static BridgeUpgradePlan emitPlans(
+            ObjectSet<Building> pinned,
+            SegmentPlanBatch batch,
+            Block targetBlock,
+            Team team,
+            int maxUpdates) {
+        boolean targetIsDirectional = targetBlock instanceof DirectionBridge;
+        ObjectMap<Building, Integer> incomingDirByEnd = new ObjectMap<>();
+        ObjectSet<Building> hasPlannedOutgoing = new ObjectSet<>();
+        ObjectSet<Building> hasPlannedIncoming = new ObjectSet<>();
+
+        for (PlannedSegment seg : batch.segments) {
+            hasPlannedOutgoing.add(seg.start);
+            hasPlannedIncoming.add(seg.end);
+            if (!incomingDirByEnd.containsKey(seg.end)) {
+                incomingDirByEnd.put(seg.end, seg.dir);
+            }
+        }
+
+        PlanEmitter emitter = new PlanEmitter(maxUpdates);
+
+        for (PlannedSegment seg : batch.segments) {
+            boolean needsTerminal = !hasPlannedOutgoing.contains(seg.end) && seg.end.block != targetBlock;
+            int terminalRotation = resolveTerminalRotation(
+                    seg.end, targetIsDirectional, incomingDirByEnd.get(seg.end));
+            BuildPlan terminalPlan = needsTerminal
+                    ? new BuildPlan(seg.end.tileX(), seg.end.tileY(), terminalRotation, targetBlock, null)
+                    : null;
+            int extraCost = needsTerminal && !emitter.hasPlace(seg.end.tileX(), seg.end.tileY()) ? 1 : 0;
+            if (!emitter.canFit(seg.totalPlans() + extraCost)) {
+                continue;
+            }
+            for (BuildPlan bp : seg.breakPlans) {
+                emitter.emitBreak(bp);
+            }
+            for (BuildPlan pp : seg.placePlans) {
+                emitter.emitPlace(pp);
+            }
+            if (terminalPlan != null) {
+                emitter.emitPlace(terminalPlan);
+            }
+        }
+
+        emitStandaloneTerminals(
+                pinned, batch.skippedNodes, hasPlannedOutgoing, hasPlannedIncoming,
+                incomingDirByEnd, targetBlock, targetIsDirectional, team, emitter);
+
+        return emitter.build(batch.skippedCount);
+    }
+
+    private static void emitStandaloneTerminals(
+            ObjectSet<Building> pinned,
+            ObjectSet<Building> skippedNodes,
+            ObjectSet<Building> hasPlannedOutgoing,
+            ObjectSet<Building> hasPlannedIncoming,
+            ObjectMap<Building, Integer> incomingDirByEnd,
+            Block targetBlock,
+            boolean targetIsDirectional,
+            Team team,
+            PlanEmitter emitter) {
+        for (Building bridge : pinned) {
+            if (skippedNodes.contains(bridge)
+                    || hasPlannedOutgoing.contains(bridge)
+                    || hasPlannedIncoming.contains(bridge)
+                    || bridge.block == targetBlock) {
+                continue;
+            }
+            if (!emitter.canFit(1)) {
+                break;
+            }
+            int bx = bridge.tileX();
+            int by = bridge.tileY();
+            if (emitter.hasPlace(bx, by)) {
+                continue;
+            }
+            int rotation = resolveTerminalRotation(bridge, targetIsDirectional, incomingDirByEnd.get(bridge));
+            if (canReplaceAt(bx, by, rotation, targetBlock, null, team)) {
+                emitter.emitPlace(new BuildPlan(bx, by, rotation, targetBlock, null));
+            }
+        }
+    }
+
     private static Seq<Building> extractChain(
             Building start,
             Building firstOut,
             ObjectMap<Building, Building> outgoing,
-            ObjectSet<Building> eligibleSet,
+            ObjectSet<Building> eligible,
             ObjectSet<Building> pinned) {
         Seq<Building> chain = new Seq<>();
         ObjectSet<Building> seen = new ObjectSet<>();
@@ -368,7 +437,7 @@ final class BridgeUpgradePlanner {
         seen.add(start);
 
         Building cur = firstOut;
-        while (cur != null && eligibleSet.contains(cur) && seen.add(cur)) {
+        while (cur != null && eligible.contains(cur) && seen.add(cur)) {
             chain.add(cur);
             if (pinned.contains(cur)) {
                 break;
@@ -409,12 +478,14 @@ final class BridgeUpgradePlanner {
         int dx = Integer.compare(ex, sx);
         int dy = Integer.compare(ey, sy);
         int dir = cardinalDir(dx, dy);
-        if (dir == -1) {
+        int totalDist = Math.abs(ex - sx) + Math.abs(ey - sy);
+        if (dir == -1 || totalDist <= 0) {
             return null;
         }
 
-        int totalDist = Math.abs(ex - sx) + Math.abs(ey - sy);
-        if (totalDist <= 0) {
+        int checkRotation = targetIsDirectional ? dir : 0;
+        if (!canReplaceAt(sx, sy, checkRotation, targetBlock, null, team)
+                || !canReplaceAt(ex, ey, checkRotation, targetBlock, null, team)) {
             return null;
         }
 
@@ -425,40 +496,18 @@ final class BridgeUpgradePlanner {
             chainBuildings.add(node);
         }
 
-        if (!canReplaceAt(sx, sy, targetIsDirectional ? dir : 0, targetBlock, null, team)
-                || !canReplaceAt(ex, ey, targetIsDirectional ? dir : 0, targetBlock, null, team)) {
-            return null;
-        }
-
         Seq<Point2> anchors = new Seq<>();
         IntSet newTileCoords = new IntSet();
         anchors.add(new Point2(sx, sy));
 
         int curDist = 0;
         while (curDist < totalDist) {
-            int px = sx + dx * curDist;
-            int py = sy + dy * curDist;
-            int maxStep = Math.min(targetRange, totalDist - curDist);
-            int chosenDist = -1;
-
-            for (int step = maxStep; step >= 1; step--) {
-                int candDist = curDist + step;
-                int cx = sx + dx * candDist;
-                int cy = sy + dy * candDist;
-                if (targetIsDirectional && hasBlockingDirectionBridge(
-                        px, py, cx, cy, dx, dy, targetBlock, team, chainBuildings, reservedTiles, plannedAnchorCoords)) {
-                    continue;
-                }
-                if (candDist == totalDist || canStepOnto(cx, cy, dir, targetBlock, team, chainCoords, reservedTiles)) {
-                    chosenDist = candDist;
-                    break;
-                }
-            }
-
+            int chosenDist = chooseNextAnchorDist(
+                    sx, sy, dx, dy, dir, curDist, totalDist, targetBlock, targetRange,
+                    targetIsDirectional, team, chainCoords, chainBuildings, reservedTiles, plannedAnchorCoords);
             if (chosenDist == -1) {
                 return null;
             }
-
             int nx = sx + dx * chosenDist;
             int ny = sy + dy * chosenDist;
             anchors.add(new Point2(nx, ny));
@@ -468,6 +517,53 @@ final class BridgeUpgradePlanner {
             curDist = chosenDist;
         }
 
+        return buildPlannedSegment(start, end, chain, anchors, dir, targetBlock, targetIsDirectional, newTileCoords);
+    }
+
+    private static int chooseNextAnchorDist(
+            int sx,
+            int sy,
+            int dx,
+            int dy,
+            int dir,
+            int curDist,
+            int totalDist,
+            Block targetBlock,
+            int targetRange,
+            boolean targetIsDirectional,
+            Team team,
+            IntSet chainCoords,
+            ObjectSet<Building> chainBuildings,
+            IntSet reservedTiles,
+            IntSet plannedAnchorCoords) {
+        int px = sx + dx * curDist;
+        int py = sy + dy * curDist;
+        int maxStep = Math.min(targetRange, totalDist - curDist);
+
+        for (int step = maxStep; step >= 1; step--) {
+            int candDist = curDist + step;
+            int cx = sx + dx * candDist;
+            int cy = sy + dy * candDist;
+            if (targetIsDirectional && hasBlockingDirectionBridge(
+                    px, py, cx, cy, dx, dy, targetBlock, team, chainBuildings, reservedTiles, plannedAnchorCoords)) {
+                continue;
+            }
+            if (candDist == totalDist || canStepOnto(cx, cy, dir, targetBlock, team, chainCoords, reservedTiles)) {
+                return candDist;
+            }
+        }
+        return -1;
+    }
+
+    private static PlannedSegment buildPlannedSegment(
+            Building start,
+            Building end,
+            Seq<Building> chain,
+            Seq<Point2> anchors,
+            int dir,
+            Block targetBlock,
+            boolean targetIsDirectional,
+            IntSet newTileCoords) {
         IntSet keptCoords = new IntSet();
         for (Point2 anchor : anchors) {
             keptCoords.add(Point2.pack(anchor.x, anchor.y));
@@ -541,10 +637,7 @@ final class BridgeUpgradePlanner {
         if (chainCoords.contains(packed)) {
             return canReplaceAt(x, y, targetBlock instanceof DirectionBridge ? dir : 0, targetBlock, null, team);
         }
-        if (reservedTiles.contains(packed) || Vars.world == null) {
-            return false;
-        }
-        if (!isFootprintEmpty(x, y, targetBlock.size)) {
+        if (reservedTiles.contains(packed) || Vars.world == null || !isFootprintEmpty(x, y, targetBlock.size)) {
             return false;
         }
         if (Vars.state == null || Vars.state.rules == null) {
@@ -574,8 +667,7 @@ final class BridgeUpgradePlanner {
         if (Vars.state == null || Vars.state.rules == null) {
             return tile.build != null && tile.block().size == targetBlock.size;
         }
-        BuildPlan plan = new BuildPlan(x, y, rotation, targetBlock, config);
-        return plan.placeable(team);
+        return new BuildPlan(x, y, rotation, targetBlock, config).placeable(team);
     }
 
     private static boolean isFootprintEmpty(int centerX, int centerY, int size) {

@@ -17,26 +17,27 @@ import mindustry.world.Block;
 import mindustry.world.blocks.defense.Wall;
 import mindustry.world.blocks.distribution.BufferedItemBridge;
 import mindustry.world.blocks.distribution.Conveyor;
+import mindustry.world.blocks.distribution.DirectionBridge;
+import mindustry.world.blocks.distribution.DirectionLiquidBridge;
 import mindustry.world.blocks.distribution.Duct;
 import mindustry.world.blocks.distribution.DuctBridge;
 import mindustry.world.blocks.distribution.DuctRouter;
 import mindustry.world.blocks.distribution.ItemBridge;
 import mindustry.world.blocks.distribution.Junction;
+import mindustry.world.blocks.distribution.MassDriver;
 import mindustry.world.blocks.distribution.OverflowDuct;
 import mindustry.world.blocks.distribution.OverflowGate;
 import mindustry.world.blocks.distribution.Router;
 import mindustry.world.blocks.distribution.Sorter;
 import mindustry.world.blocks.distribution.StackConveyor;
 import mindustry.world.blocks.liquid.Conduit;
-import mindustry.world.blocks.distribution.DirectionBridge;
-import mindustry.world.blocks.distribution.DirectionLiquidBridge;
-import mindustry.world.blocks.distribution.MassDriver;
 import mindustry.world.blocks.liquid.LiquidBridge;
 import mindustry.world.blocks.liquid.LiquidJunction;
 import mindustry.world.blocks.liquid.LiquidRouter;
 import mindustry.world.blocks.production.BeamDrill;
 import mindustry.world.blocks.production.Drill;
 import mindustry.world.meta.BuildVisibility;
+import mindustrytool.features.smartupgrade.UpgradeTopology.BlockGroup;
 import mindustrytool.test.MindustryTestEnv;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -117,67 +118,46 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
 
     @Test
     void testBlockGroupClassification() {
-        assertEquals(SmartUpgradeFeature.BlockGroup.CONVEYOR,
-                SmartUpgradeFeature.getGroup(new Conveyor("test-bg-conveyor")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.CONVEYOR,
-                SmartUpgradeFeature.getGroup(new StackConveyor("test-bg-stack-conveyor")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.CONVEYOR,
-                SmartUpgradeFeature.getGroup(new Duct("test-bg-duct")));
+        assertEquals(BlockGroup.CONVEYOR, UpgradeTopology.getGroup(new Conveyor("test-bg-conveyor")));
+        assertEquals(BlockGroup.CONVEYOR, UpgradeTopology.getGroup(new StackConveyor("test-bg-stack-conveyor")));
+        assertEquals(BlockGroup.CONVEYOR, UpgradeTopology.getGroup(new Duct("test-bg-duct")));
 
-        assertEquals(SmartUpgradeFeature.BlockGroup.CONDUIT,
-                SmartUpgradeFeature.getGroup(new Conduit("test-bg-conduit")));
+        assertEquals(BlockGroup.CONDUIT, UpgradeTopology.getGroup(new Conduit("test-bg-conduit")));
 
-        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                SmartUpgradeFeature.getGroup(new ItemBridge("test-bg-item-bridge")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                SmartUpgradeFeature.getGroup(new BufferedItemBridge("test-bg-buffered-bridge")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                SmartUpgradeFeature.getGroup(new DuctBridge("test-bg-duct-bridge")));
+        assertEquals(BlockGroup.ITEM_BRIDGE, UpgradeTopology.getGroup(new ItemBridge("test-bg-item-bridge")));
+        assertEquals(BlockGroup.ITEM_BRIDGE,
+                UpgradeTopology.getGroup(new BufferedItemBridge("test-bg-buffered-bridge")));
+        assertEquals(BlockGroup.ITEM_BRIDGE, UpgradeTopology.getGroup(new DuctBridge("test-bg-duct-bridge")));
 
-        assertEquals(SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
-                SmartUpgradeFeature.getGroup(new LiquidBridge("test-bg-liquid-bridge")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
-                SmartUpgradeFeature.getGroup(new DirectionLiquidBridge("test-bg-dir-liquid-bridge")));
+        assertEquals(BlockGroup.LIQUID_BRIDGE, UpgradeTopology.getGroup(new LiquidBridge("test-bg-liquid-bridge")));
+        assertEquals(BlockGroup.LIQUID_BRIDGE,
+                UpgradeTopology.getGroup(new DirectionLiquidBridge("test-bg-dir-liquid-bridge")));
 
         DirectionBridge moddedItemBridge = new DirectionBridge("test-bg-mod-item-dir-bridge");
         moddedItemBridge.hasItems = true;
         moddedItemBridge.hasLiquids = false;
-        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                SmartUpgradeFeature.getGroup(moddedItemBridge));
+        assertEquals(BlockGroup.ITEM_BRIDGE, UpgradeTopology.getGroup(moddedItemBridge));
 
         DirectionBridge moddedLiquidBridge = new DirectionBridge("test-bg-mod-liquid-dir-bridge");
         moddedLiquidBridge.hasItems = false;
         moddedLiquidBridge.hasLiquids = true;
-        assertEquals(SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
-                SmartUpgradeFeature.getGroup(moddedLiquidBridge));
+        assertEquals(BlockGroup.LIQUID_BRIDGE, UpgradeTopology.getGroup(moddedLiquidBridge));
 
         DirectionBridge moddedDefaultBridge = new DirectionBridge("test-bg-mod-default-dir-bridge");
         moddedDefaultBridge.hasItems = false;
         moddedDefaultBridge.hasLiquids = false;
-        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                SmartUpgradeFeature.getGroup(moddedDefaultBridge));
+        assertEquals(BlockGroup.ITEM_BRIDGE, UpgradeTopology.getGroup(moddedDefaultBridge));
 
-        assertEquals(SmartUpgradeFeature.BlockGroup.NONE,
-                SmartUpgradeFeature.getGroup(new MassDriver("test-bg-mass-driver")));
-
-        assertEquals(SmartUpgradeFeature.BlockGroup.WALL,
-                SmartUpgradeFeature.getGroup(new Wall("test-bg-wall")));
-
-        assertEquals(SmartUpgradeFeature.BlockGroup.DRILL,
-                SmartUpgradeFeature.getGroup(new Drill("test-bg-drill")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.DRILL,
-                SmartUpgradeFeature.getGroup(new BeamDrill("test-bg-beam-drill")));
-
-        assertEquals(SmartUpgradeFeature.BlockGroup.NONE,
-                SmartUpgradeFeature.getGroup(new Router("test-bg-router")));
-        assertEquals(SmartUpgradeFeature.BlockGroup.NONE,
-                SmartUpgradeFeature.getGroup(null));
+        assertEquals(BlockGroup.NONE, UpgradeTopology.getGroup(new MassDriver("test-bg-mass-driver")));
+        assertEquals(BlockGroup.WALL, UpgradeTopology.getGroup(new Wall("test-bg-wall")));
+        assertEquals(BlockGroup.DRILL, UpgradeTopology.getGroup(new Drill("test-bg-drill")));
+        assertEquals(BlockGroup.DRILL, UpgradeTopology.getGroup(new BeamDrill("test-bg-beam-drill")));
+        assertEquals(BlockGroup.NONE, UpgradeTopology.getGroup(new Router("test-bg-router")));
+        assertEquals(BlockGroup.NONE, UpgradeTopology.getGroup(null));
     }
 
     @Test
     void testUpgradeCandidates() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-
         Conveyor conv1 = new Conveyor("cand-conv-1");
         conv1.size = 1;
         conv1.buildVisibility = BuildVisibility.shown;
@@ -194,21 +174,17 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
         wall.size = 1;
         wall.buildVisibility = BuildVisibility.shown;
 
-        Seq<Block> candidates = feature.getUpgradeCandidates(conv1);
+        Seq<Block> candidates = UpgradeTopology.getUpgradeCandidates(conv1);
         assertEquals(1, candidates.size);
         assertEquals(conv2, candidates.first());
         assertFalse(candidates.contains(hiddenConv));
 
-        Seq<Block> wallCandidates = feature.getUpgradeCandidates(wall);
-        assertTrue(wallCandidates.isEmpty());
-
-        assertTrue(feature.getUpgradeCandidates(null).isEmpty());
+        assertTrue(UpgradeTopology.getUpgradeCandidates(wall).isEmpty());
+        assertTrue(UpgradeTopology.getUpgradeCandidates(null).isEmpty());
     }
 
     @Test
     void testBridgeUpgradeCandidates() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-
         ItemBridge bridge1 = new ItemBridge("cand-item-bridge-1");
         bridge1.size = 1;
         bridge1.buildVisibility = BuildVisibility.shown;
@@ -216,43 +192,27 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
         bridge2.size = 1;
         bridge2.buildVisibility = BuildVisibility.shown;
 
-        Seq<Block> bridgeCandidates = feature.getUpgradeCandidates(bridge1);
+        Seq<Block> bridgeCandidates = UpgradeTopology.getUpgradeCandidates(bridge1);
         assertEquals(1, bridgeCandidates.size);
         assertEquals(bridge2, bridgeCandidates.first());
     }
 
     @Test
     void testShouldDeleteOnlySameTypeEnabled() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-        feature.onlySameTypeConfig.set(true);
-        feature.traverseBridgesConfig.set(true);
-        flushEffects();
-
         Conveyor start = new Conveyor("del-same-start");
-        Conveyor sameType = start;
-        Conveyor otherConveyor = new Conveyor("del-same-other");
-        Duct duct = new Duct("del-same-duct");
-        Router router = new Router("del-same-router");
-        Junction junction = new Junction("del-same-junction");
-        Wall wall = new Wall("del-same-wall");
+        BlockGroup group = UpgradeTopology.getGroup(start);
 
-        SmartUpgradeFeature.BlockGroup group = SmartUpgradeFeature.getGroup(start);
-
-        assertTrue(feature.shouldDeleteBlock(start, group, sameType));
-        assertFalse(feature.shouldDeleteBlock(start, group, otherConveyor));
-        assertFalse(feature.shouldDeleteBlock(start, group, duct));
-        assertFalse(feature.shouldDeleteBlock(start, group, router));
-        assertFalse(feature.shouldDeleteBlock(start, group, junction));
-        assertFalse(feature.shouldDeleteBlock(start, group, wall));
-        assertFalse(feature.shouldDeleteBlock(start, group, null));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, group, start, true, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, group, new Conveyor("del-same-other"), true, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, group, new Duct("del-same-duct"), true, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, group, new Router("del-same-router"), true, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, group, new Junction("del-same-junction"), true, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, group, new Wall("del-same-wall"), true, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, group, null, true, true));
     }
 
     @Test
     void testShouldDeleteSameGroupAnySize() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-        feature.onlySameTypeConfig.set(false);
-        feature.traverseBridgesConfig.set(false);
-
         Wall smallWall = new Wall("del-size-small");
         smallWall.size = 1;
         Wall largeWall = new Wall("del-size-large");
@@ -262,106 +222,91 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
         Drill largeDrill = new Drill("del-size-drill-large");
         largeDrill.size = 2;
 
-        assertTrue(feature.shouldDeleteBlock(smallWall, SmartUpgradeFeature.BlockGroup.WALL, largeWall));
-        assertTrue(feature.shouldDeleteBlock(largeWall, SmartUpgradeFeature.BlockGroup.WALL, smallWall));
-        assertTrue(feature.shouldDeleteBlock(smallDrill, SmartUpgradeFeature.BlockGroup.DRILL, largeDrill));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(smallWall, BlockGroup.WALL, largeWall, false, false));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(largeWall, BlockGroup.WALL, smallWall, false, false));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(smallDrill, BlockGroup.DRILL, largeDrill, false, false));
 
         Conveyor start = new Conveyor("del-size-start");
-        StackConveyor stack = new StackConveyor("del-size-stack");
-        Duct duct = new Duct("del-size-duct");
-        SmartUpgradeFeature.BlockGroup conveyorGroup = SmartUpgradeFeature.getGroup(start);
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, stack));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, duct));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, smallWall));
+        BlockGroup conveyorGroup = UpgradeTopology.getGroup(start);
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new StackConveyor("del-size-stack"), false, false));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Duct("del-size-duct"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, smallWall, false, false));
     }
 
     @Test
     void testShouldDeleteTraverseBridgesOffExcludesConnectors() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-        feature.onlySameTypeConfig.set(false);
-        feature.traverseBridgesConfig.set(false);
-        flushEffects();
-
         Conveyor start = new Conveyor("del-off-start");
-        SmartUpgradeFeature.BlockGroup conveyorGroup = SmartUpgradeFeature.getGroup(start);
+        BlockGroup conveyorGroup = UpgradeTopology.getGroup(start);
 
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new Router("del-off-router")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new Junction("del-off-junction")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new ItemBridge("del-off-bridge")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new Sorter("del-off-sorter")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new OverflowGate("del-off-overflow")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new DuctRouter("del-off-duct-router")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new OverflowDuct("del-off-duct-overflow")));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Router("del-off-router"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Junction("del-off-junction"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new ItemBridge("del-off-bridge"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Sorter("del-off-sorter"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new OverflowGate("del-off-overflow"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new DuctRouter("del-off-duct-router"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new OverflowDuct("del-off-duct-overflow"), false, false));
 
         Conduit conduitStart = new Conduit("del-off-conduit-start");
-        SmartUpgradeFeature.BlockGroup conduitGroup = SmartUpgradeFeature.getGroup(conduitStart);
-        assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidRouter("del-off-liq-router")));
-        assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidJunction("del-off-liq-junction")));
-        assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidBridge("del-off-liq-bridge")));
+        BlockGroup conduitGroup = UpgradeTopology.getGroup(conduitStart);
+        assertFalse(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidRouter("del-off-liq-router"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidJunction("del-off-liq-junction"), false, false));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidBridge("del-off-liq-bridge"), false, false));
     }
 
     @Test
     void testShouldDeleteTraverseBridgesOnIncludesConnectors() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-        feature.onlySameTypeConfig.set(false);
-        feature.traverseBridgesConfig.set(true);
-
         Conveyor start = new Conveyor("del-on-start");
-        SmartUpgradeFeature.BlockGroup conveyorGroup = SmartUpgradeFeature.getGroup(start);
+        BlockGroup conveyorGroup = UpgradeTopology.getGroup(start);
 
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new Router("del-on-router")));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new Junction("del-on-junction")));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new ItemBridge("del-on-bridge")));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new Sorter("del-on-sorter")));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new OverflowGate("del-on-overflow")));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new DuctRouter("del-on-duct-router")));
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, new OverflowDuct("del-on-duct-overflow")));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Router("del-on-router"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Junction("del-on-junction"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new ItemBridge("del-on-bridge"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Sorter("del-on-sorter"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new OverflowGate("del-on-overflow"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new DuctRouter("del-on-duct-router"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new OverflowDuct("del-on-duct-overflow"), false, true));
 
         Conduit conduitStart = new Conduit("del-on-conduit-start");
-        SmartUpgradeFeature.BlockGroup conduitGroup = SmartUpgradeFeature.getGroup(conduitStart);
+        BlockGroup conduitGroup = UpgradeTopology.getGroup(conduitStart);
 
-        assertTrue(feature.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidRouter("del-on-liq-router")));
-        assertTrue(feature.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidJunction("del-on-liq-junction")));
-        assertTrue(feature.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidBridge("del-on-liq-bridge")));
-        assertTrue(feature.shouldDeleteBlock(conduitStart, conduitGroup,
-                new DirectionLiquidBridge("del-on-dir-liq-bridge")));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidRouter("del-on-liq-router"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidJunction("del-on-liq-junction"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new LiquidBridge("del-on-liq-bridge"), false, true));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup,
+                new DirectionLiquidBridge("del-on-dir-liq-bridge"), false, true));
 
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new Wall("del-on-wall")));
-        assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new Conduit("del-on-conduit")));
-        assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new Conveyor("del-on-conveyor")));
-        assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new Router("del-on-conduit-router")));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Wall("del-on-wall"), false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, new Conduit("del-on-conduit"), false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new Conveyor("del-on-conveyor"), false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, new Router("del-on-conduit-router"), false, true));
 
         DirectionBridge moddedItemBridge = new DirectionBridge("del-on-mod-item-dir-bridge");
         moddedItemBridge.hasItems = true;
         moddedItemBridge.hasLiquids = false;
-        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, moddedItemBridge));
-        assertTrue(SmartUpgradeFeature.isConveyorTraversable(moddedItemBridge));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(start, conveyorGroup, moddedItemBridge, false, true));
+        assertTrue(UpgradeTopology.isConveyorTraversable(moddedItemBridge));
 
         DirectionBridge moddedLiquidBridge = new DirectionBridge("del-on-mod-liquid-dir-bridge");
         moddedLiquidBridge.hasItems = false;
         moddedLiquidBridge.hasLiquids = true;
-        assertTrue(feature.shouldDeleteBlock(conduitStart, conduitGroup, moddedLiquidBridge));
-        assertTrue(SmartUpgradeFeature.isConduitTraversable(moddedLiquidBridge));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(conduitStart, conduitGroup, moddedLiquidBridge, false, true));
+        assertTrue(UpgradeTopology.isConduitTraversable(moddedLiquidBridge));
 
-        assertTrue(feature.shouldDeleteBlock(moddedItemBridge, SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                new ItemBridge("del-on-item-bridge-target")));
-        assertFalse(feature.shouldDeleteBlock(moddedItemBridge, SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                new Conveyor("del-on-item-bridge-conveyor")));
-        assertFalse(feature.shouldDeleteBlock(moddedItemBridge, SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
-                new Router("del-on-item-bridge-router")));
-        assertFalse(feature.shouldDeleteBlock(moddedLiquidBridge, SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
-                new Conduit("del-on-liq-bridge-conduit")));
+        assertTrue(UpgradeTopology.shouldDeleteBlock(moddedItemBridge, BlockGroup.ITEM_BRIDGE,
+                new ItemBridge("del-on-item-bridge-target"), false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(moddedItemBridge, BlockGroup.ITEM_BRIDGE,
+                new Conveyor("del-on-item-bridge-conveyor"), false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(moddedItemBridge, BlockGroup.ITEM_BRIDGE,
+                new Router("del-on-item-bridge-router"), false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(moddedLiquidBridge, BlockGroup.LIQUID_BRIDGE,
+                new Conduit("del-on-liq-bridge-conduit"), false, true));
     }
 
     @Test
     void testShouldDeleteNullSafety() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-        feature.onlySameTypeConfig.set(false);
-        feature.traverseBridgesConfig.set(true);
-
         Conveyor start = new Conveyor("del-null-start");
-        assertFalse(feature.shouldDeleteBlock(null, SmartUpgradeFeature.BlockGroup.CONVEYOR, start));
-        assertFalse(feature.shouldDeleteBlock(start, SmartUpgradeFeature.BlockGroup.NONE, start));
-        assertFalse(feature.shouldDeleteBlock(start, null, start));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(null, BlockGroup.CONVEYOR, start, false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, BlockGroup.NONE, start, false, true));
+        assertFalse(UpgradeTopology.shouldDeleteBlock(start, null, start, false, true));
     }
 }

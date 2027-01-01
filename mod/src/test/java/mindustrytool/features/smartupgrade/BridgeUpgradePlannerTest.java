@@ -33,7 +33,7 @@ import mindustry.world.blocks.environment.Floor;
 import mindustry.world.meta.BuildVisibility;
 import mindustry.world.meta.Env;
 import mindustrytool.features.smartupgrade.BridgeUpgradePlanner.BridgeUpgradePlan;
-import mindustrytool.features.smartupgrade.SmartUpgradeFeature.BlockGroup;
+import mindustrytool.features.smartupgrade.UpgradeTopology.BlockGroup;
 import mindustrytool.test.MindustryTestEnv;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -448,10 +448,6 @@ class BridgeUpgradePlannerTest extends MindustryTestEnv {
 
     @Test
     void traversesAcrossConveyorsAndOccupiedIncomingLinksWhenTraverseBridgesEnabled() {
-        SmartUpgradeFeature feature = new SmartUpgradeFeature();
-        feature.traverseBridgesConfig.set(true);
-        flushEffects();
-
         Building a = place(0, 0, shortDuctBridge, 0);
         Building b = place(3, 0, shortDuctBridge, 0);
         markOccupied(a, b, 0);
@@ -460,19 +456,16 @@ class BridgeUpgradePlannerTest extends MindustryTestEnv {
         Building d = place(8, 0, shortDuctBridge, 0);
         markOccupied(c, d, 0);
 
-        Seq<Building> fromReceiving = feature.collectConnectedBridges(
-                d.tile, BlockGroup.ITEM_BRIDGE, Team.sharded);
+        Seq<Building> fromReceiving = UpgradeTopology.collectConnectedBridges(
+                d.tile, BlockGroup.ITEM_BRIDGE, Team.sharded, true);
         assertEquals(4, fromReceiving.size);
         assertTrue(fromReceiving.contains(a, true));
         assertTrue(fromReceiving.contains(b, true));
         assertTrue(fromReceiving.contains(c, true));
         assertTrue(fromReceiving.contains(d, true));
 
-        feature.traverseBridgesConfig.set(false);
-        flushEffects();
-
-        Seq<Building> withoutConveyorTraversal = feature.collectConnectedBridges(
-                d.tile, BlockGroup.ITEM_BRIDGE, Team.sharded);
+        Seq<Building> withoutConveyorTraversal = UpgradeTopology.collectConnectedBridges(
+                d.tile, BlockGroup.ITEM_BRIDGE, Team.sharded, false);
         assertEquals(2, withoutConveyorTraversal.size);
         assertTrue(withoutConveyorTraversal.contains(c, true));
         assertTrue(withoutConveyorTraversal.contains(d, true));
