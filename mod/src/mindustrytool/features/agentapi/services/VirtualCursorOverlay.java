@@ -337,7 +337,7 @@ public final class VirtualCursorOverlay {
 
             textColor.set(1f, 1f, 1f, alpha);
             Fonts.def.setColor(textColor);
-            Fonts.def.draw(label, boxX + padX, boxY + boxH - padY);
+            Fonts.def.draw(label, boxX + padX, boxY + (boxH + labelHeight) * 0.5f);
             Fonts.def.setColor(Color.white);
         }
 

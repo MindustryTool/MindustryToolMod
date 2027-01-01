@@ -149,9 +149,14 @@ public final class MapEditorService {
             if (!dialog.isShown()) {
                 dialog.show();
             }
-            dialog.beginEditMap(target.file);
+            Vars.editor.beginEdit(target);
+            MapView view = dialog.getView();
+            if (view != null) {
+                view.center();
+            }
             activeMapName = target.name();
             dirty = false;
+            markDialogSaved(true);
             return state();
         }
         int resolvedW = width != null ? width : 128;

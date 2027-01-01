@@ -47,6 +47,8 @@ public final class AgentEventLog {
     private int size;
     private long nextSeq = 1L;
     private long lastCoreDamageMs;
+    private long lastChatMs;
+    private @Nullable String lastChatMessage;
 
     public AgentEventLog(Boolp enabled) {
         this.enabled = enabled;
@@ -233,20 +235,35 @@ public final class AgentEventLog {
         if (!enabled.get()) {
             return;
         }
+        String message = event.message != null ? event.message : "";
+        if (isDuplicateChat(message)) {
+            return;
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("sender", event.player != null ? event.player.name : "");
-        data.put("message", event.message != null ? event.message : "");
-        record("chat", data.get("sender") + ": " + data.get("message"), data);
+        data.put("message", message);
+        record("chat", data.get("sender") + ": " + message, data);
     }
 
     private void onClientChat(ClientChatEvent event) {
         if (!enabled.get() || event.message == null || event.message.isEmpty()) {
             return;
         }
+        if (isDuplicateChat(event.message)) {
+            return;
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("sender", "local");
         data.put("message", event.message);
         record("chat", "local: " + event.message, data);
+    }
+
+    private boolean isDuplicateChat(String message) {
+        long now = System.currentTimeMillis();
+        boolean duplicate = message.equals(lastChatMessage) && now - lastChatMs < 200L;
+        lastChatMessage = message;
+        lastChatMs = now;
+        return duplicate;
     }
 
     private void onBlockBuildEnd(BlockBuildEndEvent event) {
