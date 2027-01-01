@@ -8,19 +8,45 @@ import solim.reactive.Readable;
 import solim.reactive.Signal;
 
 public class FeatureManager {
+    private static final String ENABLED_FEATURES_KEY = "mindustrytool.enabled-features";
     private static final Seq<Feature> registered = new Seq<>();
     private static final Signal<Seq<Feature>> features = Signal.of(new Seq<>());
+    private static final Signal<Boolean> hasDisabledFeaturesBackup = Signal.of(false);
+
+    public static Readable<Boolean> hasDisabledFeaturesBackup() {
+        return hasDisabledFeaturesBackup;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Seq<String> readSavedEnabledFeatures() {
+        if (Core.settings == null || !Core.settings.has(ENABLED_FEATURES_KEY)) {
+            return new Seq<>();
+        }
+        try {
+            Seq<String> enableds = Core.settings.getJson(ENABLED_FEATURES_KEY, Seq.class, String.class, Seq::new);
+            return enableds != null ? enableds : new Seq<>();
+        } catch (Exception ignored) {
+            return new Seq<>();
+        }
+    }
+
+    private static void refreshDisabledFeaturesBackup() {
+        hasDisabledFeaturesBackup.set(readSavedEnabledFeatures().size > 0);
+    }
 
     public static void reenable() {
-        @SuppressWarnings("unchecked")
-        Seq<String> enableds = Core.settings.getJson("mindustrytool.enabled-features", Seq.class, String.class,
-                Seq::new);
+        Seq<String> enableds = readSavedEnabledFeatures();
 
         for (Feature feature : features.get()) {
             if (enableds.contains(feature.getMetadata().getId())) {
                 feature.enable();
             }
         }
+
+        if (Core.settings != null) {
+            Core.settings.remove(ENABLED_FEATURES_KEY);
+        }
+        hasDisabledFeaturesBackup.set(false);
     }
 
     public static void disableAll() {
@@ -30,7 +56,8 @@ public class FeatureManager {
             return;
         }
 
-        Core.settings.putJson("mindustrytool.enabled-features", String.class, enableds);
+        Core.settings.putJson(ENABLED_FEATURES_KEY, String.class, enableds);
+        hasDisabledFeaturesBackup.set(true);
 
         for (Feature feature : features.get()) {
             feature.disable();
@@ -78,6 +105,7 @@ public class FeatureManager {
 
     public static void init() {
         normalizeAndApplyOrder();
+        refreshDisabledFeaturesBackup();
         FeatureKeybindManager.init();
 
         for (Feature feature : features.get()) {

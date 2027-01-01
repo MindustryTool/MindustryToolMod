@@ -67,7 +67,12 @@ public final class Wrap extends Component
     public void respace() {
         for (Cell<?> c : table.getCells()) {
             if (c != null) {
-                c.padRight(gap).padBottom(gap);
+                Element el = c.get();
+                if (el != null && !el.visible) {
+                    c.pad(0f);
+                } else {
+                    c.padRight(gap).padBottom(gap);
+                }
             }
         }
         table.defaults().padRight(gap).padBottom(gap);

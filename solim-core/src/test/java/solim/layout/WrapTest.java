@@ -114,4 +114,29 @@ class WrapTest extends SolimEnv {
         Wrap w = new Wrap();
         assertEquals(4f, w.gap());
     }
+
+    @Test
+    void respaceClearsPaddingOnInvisibleCellsAndRestoresWhenVisible() {
+        Wrap w = new Wrap();
+        w.props(gap(8f));
+        Element hidden = new Element();
+        hidden.visible = false;
+        Element shown = new Element();
+
+        w.add(hidden);
+        w.add(shown);
+
+        Cell<?> hiddenCell = w.table().getCell(hidden);
+        Cell<?> shownCell = w.table().getCell(shown);
+        assertEquals(0f, CellAccess.padRight(hiddenCell));
+        assertEquals(0f, CellAccess.padBottom(hiddenCell));
+        assertEquals(8f, CellAccess.padRight(shownCell));
+        assertEquals(8f, CellAccess.padBottom(shownCell));
+
+        hidden.visible = true;
+        w.respace();
+
+        assertEquals(8f, CellAccess.padRight(hiddenCell));
+        assertEquals(8f, CellAccess.padBottom(hiddenCell));
+    }
 }
