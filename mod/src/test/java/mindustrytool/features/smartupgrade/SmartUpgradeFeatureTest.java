@@ -28,7 +28,9 @@ import mindustry.world.blocks.distribution.Router;
 import mindustry.world.blocks.distribution.Sorter;
 import mindustry.world.blocks.distribution.StackConveyor;
 import mindustry.world.blocks.liquid.Conduit;
+import mindustry.world.blocks.distribution.DirectionBridge;
 import mindustry.world.blocks.distribution.DirectionLiquidBridge;
+import mindustry.world.blocks.distribution.MassDriver;
 import mindustry.world.blocks.liquid.LiquidBridge;
 import mindustry.world.blocks.liquid.LiquidJunction;
 import mindustry.world.blocks.liquid.LiquidRouter;
@@ -134,6 +136,29 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
 
         assertEquals(SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
                 SmartUpgradeFeature.getGroup(new LiquidBridge("test-bg-liquid-bridge")));
+        assertEquals(SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
+                SmartUpgradeFeature.getGroup(new DirectionLiquidBridge("test-bg-dir-liquid-bridge")));
+
+        DirectionBridge moddedItemBridge = new DirectionBridge("test-bg-mod-item-dir-bridge");
+        moddedItemBridge.hasItems = true;
+        moddedItemBridge.hasLiquids = false;
+        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
+                SmartUpgradeFeature.getGroup(moddedItemBridge));
+
+        DirectionBridge moddedLiquidBridge = new DirectionBridge("test-bg-mod-liquid-dir-bridge");
+        moddedLiquidBridge.hasItems = false;
+        moddedLiquidBridge.hasLiquids = true;
+        assertEquals(SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
+                SmartUpgradeFeature.getGroup(moddedLiquidBridge));
+
+        DirectionBridge moddedDefaultBridge = new DirectionBridge("test-bg-mod-default-dir-bridge");
+        moddedDefaultBridge.hasItems = false;
+        moddedDefaultBridge.hasLiquids = false;
+        assertEquals(SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
+                SmartUpgradeFeature.getGroup(moddedDefaultBridge));
+
+        assertEquals(SmartUpgradeFeature.BlockGroup.NONE,
+                SmartUpgradeFeature.getGroup(new MassDriver("test-bg-mass-driver")));
 
         assertEquals(SmartUpgradeFeature.BlockGroup.WALL,
                 SmartUpgradeFeature.getGroup(new Wall("test-bg-wall")));
@@ -305,6 +330,27 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
         assertFalse(feature.shouldDeleteBlock(start, conveyorGroup, new Conduit("del-on-conduit")));
         assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new Conveyor("del-on-conveyor")));
         assertFalse(feature.shouldDeleteBlock(conduitStart, conduitGroup, new Router("del-on-conduit-router")));
+
+        DirectionBridge moddedItemBridge = new DirectionBridge("del-on-mod-item-dir-bridge");
+        moddedItemBridge.hasItems = true;
+        moddedItemBridge.hasLiquids = false;
+        assertTrue(feature.shouldDeleteBlock(start, conveyorGroup, moddedItemBridge));
+        assertTrue(SmartUpgradeFeature.isConveyorTraversable(moddedItemBridge));
+
+        DirectionBridge moddedLiquidBridge = new DirectionBridge("del-on-mod-liquid-dir-bridge");
+        moddedLiquidBridge.hasItems = false;
+        moddedLiquidBridge.hasLiquids = true;
+        assertTrue(feature.shouldDeleteBlock(conduitStart, conduitGroup, moddedLiquidBridge));
+        assertTrue(SmartUpgradeFeature.isConduitTraversable(moddedLiquidBridge));
+
+        assertTrue(feature.shouldDeleteBlock(moddedItemBridge, SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
+                new ItemBridge("del-on-item-bridge-target")));
+        assertFalse(feature.shouldDeleteBlock(moddedItemBridge, SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
+                new Conveyor("del-on-item-bridge-conveyor")));
+        assertFalse(feature.shouldDeleteBlock(moddedItemBridge, SmartUpgradeFeature.BlockGroup.ITEM_BRIDGE,
+                new Router("del-on-item-bridge-router")));
+        assertFalse(feature.shouldDeleteBlock(moddedLiquidBridge, SmartUpgradeFeature.BlockGroup.LIQUID_BRIDGE,
+                new Conduit("del-on-liq-bridge-conduit")));
     }
 
     @Test

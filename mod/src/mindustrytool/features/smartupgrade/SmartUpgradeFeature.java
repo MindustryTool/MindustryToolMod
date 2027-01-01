@@ -38,11 +38,11 @@ import mindustry.world.Tile;
 import mindustry.world.blocks.defense.Wall;
 import mindustry.world.blocks.distribution.BufferedItemBridge;
 import mindustry.world.blocks.distribution.Conveyor;
+import mindustry.world.blocks.distribution.DirectionBridge;
 import mindustry.world.blocks.distribution.DirectionBridge.DirectionBridgeBuild;
 import mindustry.world.blocks.distribution.DirectionLiquidBridge;
 import mindustry.world.blocks.distribution.Duct;
 import mindustry.world.blocks.distribution.DuctBridge;
-import mindustry.world.blocks.distribution.DuctBridge.DuctBridgeBuild;
 import mindustry.world.blocks.distribution.DuctRouter;
 import mindustry.world.blocks.distribution.ItemBridge;
 import mindustry.world.blocks.distribution.ItemBridge.ItemBridgeBuild;
@@ -62,6 +62,8 @@ import mindustry.world.blocks.production.Drill;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
+import mindustrytool.features.smartupgrade.BridgeUpgradePlanner.BridgeUpgradePlan;
+import mindustrytool.features.smartupgrade.BridgeUpgradePlanner.BridgeUpgradeResult;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
 import solim.overlay.SolimDialog;
@@ -270,6 +272,11 @@ public class SmartUpgradeFeature extends Feature {
         if (block instanceof ItemBridge || block instanceof DuctBridge) {
             return BlockGroup.ITEM_BRIDGE;
         }
+        if (block instanceof DirectionBridge) {
+            return block.hasLiquids && !block.hasItems
+                    ? BlockGroup.LIQUID_BRIDGE
+                    : BlockGroup.ITEM_BRIDGE;
+        }
         if (block instanceof Conveyor || block instanceof StackConveyor || block instanceof Duct) {
             return BlockGroup.CONVEYOR;
         }
@@ -373,11 +380,8 @@ public class SmartUpgradeFeature extends Feature {
                     Vars.control.input.isBuilding = false;
                 }
                 Core.app.post(() -> {
-                    int count = upgradeChain(tile, targetBlock);
-                    if (count > 0 && Vars.ui != null && Vars.ui.hudfrag != null) {
-                        Vars.ui.hudfrag.showToast(Icon.up, Core.bundle.format("feature.smart-upgrade.upgraded",
-                                count, targetBlock.localizedName));
-                    }
+                    BridgeUpgradeResult result = upgradeWithResult(tile, targetBlock);
+                    showUpgradeToast(result, targetBlock);
                 });
                 closeMenu();
             }).size(44f).pad(2).tooltip(targetBlock.localizedName);
@@ -511,25 +515,70 @@ public class SmartUpgradeFeature extends Feature {
         Draw.z(z);
     }
 
+    private void showUpgradeToast(BridgeUpgradeResult result, Block targetBlock) {
+        if (Vars.ui == null || Vars.ui.hudfrag == null) {
+            return;
+        }
+        if (result.updatedCount > 0 && result.skippedSegments > 0) {
+            Vars.ui.hudfrag.showToast(Icon.warning, Core.bundle.format(
+                    "feature.smart-upgrade.upgraded-skipped",
+                    result.updatedCount,
+                    targetBlock.localizedName,
+                    result.skippedSegments));
+        } else if (result.updatedCount > 0) {
+            Vars.ui.hudfrag.showToast(Icon.up, Core.bundle.format(
+                    "feature.smart-upgrade.upgraded",
+                    result.updatedCount,
+                    targetBlock.localizedName));
+        } else if (result.skippedSegments > 0) {
+            Vars.ui.hudfrag.showToast(Icon.warning, Core.bundle.format(
+                    "feature.smart-upgrade.bridge-skipped",
+                    result.skippedSegments));
+        }
+    }
+
     public int upgradeChain(Tile startTile, Block targetBlock) {
+        return upgradeWithResult(startTile, targetBlock).updatedCount;
+    }
+
+    public BridgeUpgradeResult upgradeWithResult(Tile startTile, Block targetBlock) {
         if (startTile == null || startTile.build == null || targetBlock == null) {
-            return 0;
+            return new BridgeUpgradeResult(0, 0, 0);
         }
         if (Vars.player == null || Vars.player.unit() == null) {
             if (Vars.ui != null && Vars.ui.hudfrag != null) {
                 Vars.ui.hudfrag.showToast(Icon.warning, Core.bundle.get("feature.smart-upgrade.no-builder",
                         "No builder unit available."));
             }
-            return 0;
+            return new BridgeUpgradeResult(0, 0, 0);
         }
 
         Team team = Vars.player.team();
         BlockGroup group = getGroup(startTile.block());
         if (group == BlockGroup.NONE) {
-            return 0;
+            return new BridgeUpgradeResult(0, 0, 0);
         }
 
         Block startBlock = startTile.block();
+        if (group == BlockGroup.ITEM_BRIDGE || group == BlockGroup.LIQUID_BRIDGE) {
+            Seq<Building> bridges = collectConnectedBridges(startTile, group, team);
+            BridgeUpgradePlan plan = BridgeUpgradePlanner.plan(
+                    bridges,
+                    startBlock,
+                    targetBlock,
+                    group,
+                    team,
+                    cachedOnlySameType,
+                    cachedMaxUpdates);
+            for (BuildPlan bp : plan.plans) {
+                if (Vars.player.unit().plans != null) {
+                    Vars.player.unit().plans.remove(p -> p != null && p.x == bp.x && p.y == bp.y);
+                }
+                Vars.player.unit().addBuild(bp);
+            }
+            return new BridgeUpgradeResult(plan.updatedCount, plan.removedCount, plan.skippedSegments);
+        }
+
         int targetSize = targetBlock.size;
 
         ObjectSet<Tile> visited = new ObjectSet<>();
@@ -567,7 +616,31 @@ public class SmartUpgradeFeature extends Feature {
             expandNeighbors(queue, visited, current.build, group, team);
         }
 
-        return updates;
+        return new BridgeUpgradeResult(updates, 0, 0);
+    }
+
+    Seq<Building> collectConnectedBridges(Tile startTile, BlockGroup group, Team team) {
+        ObjectSet<Tile> visited = new ObjectSet<>();
+        Seq<Tile> queue = new Seq<>();
+        Seq<Building> bridges = new Seq<>();
+        ObjectSet<Building> seenBridges = new ObjectSet<>();
+
+        queue.add(startTile);
+        visited.add(startTile);
+
+        while (!queue.isEmpty()) {
+            Tile current = queue.pop();
+            if (current == null || current.build == null || current.team() != team) {
+                continue;
+            }
+            Building build = current.build;
+            if (getGroup(current.block()) == group && seenBridges.add(build)) {
+                bridges.add(build);
+            }
+            expandNeighbors(queue, visited, build, group, team);
+        }
+
+        return bridges;
     }
 
     public boolean shouldDeleteBlock(Block startBlock, BlockGroup group, @Nullable Block currentBlock) {
@@ -646,188 +719,43 @@ public class SmartUpgradeFeature extends Feature {
         Block block = build.block;
 
         if (group == BlockGroup.CONVEYOR) {
-            if (block instanceof Conveyor || block instanceof StackConveyor || block instanceof Duct) {
-                checkAndAdd(queue, visited, build.front(), group, team);
-                checkAndAdd(queue, visited, build.back(), group, team);
-                for (int i = 0; i < 4; i++) {
-                    Building near = build.nearby(i);
-                    if (near != null && near.front() == build) {
-                        checkAndAdd(queue, visited, near, group, team);
-                    }
-                }
+            if (isDirectionalConveyor(block)) {
+                expandDirectionalBelt(queue, visited, build, group, team);
             } else if (cachedTraverseBridges && build instanceof ItemBridgeBuild) {
-                ItemBridgeBuild bridgeBuild = (ItemBridgeBuild) build;
-                if (bridgeBuild.link != -1 && Vars.world != null) {
-                    Building linked = Vars.world.build(bridgeBuild.link);
-                    if (linked != null) {
-                        checkAndAdd(queue, visited, linked, group, team);
-                        for (int i = 0; i < 4; i++) {
-                            checkAndAdd(queue, visited, linked.nearby(i), group, team);
-                        }
-                    }
-                }
-                if (bridgeBuild.incoming != null && Vars.world != null) {
-                    for (int i = 0; i < bridgeBuild.incoming.size; i++) {
-                        Building src = Vars.world.build(bridgeBuild.incoming.get(i));
-                        if (src != null) {
-                            checkAndAdd(queue, visited, src, group, team);
-                            for (int k = 0; k < 4; k++) {
-                                checkAndAdd(queue, visited, src.nearby(k), group, team);
-                            }
-                        }
-                    }
-                }
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandItemBridgeLinks(queue, visited, (ItemBridgeBuild) build, group, team, true);
             } else if (cachedTraverseBridges && (block instanceof ItemBridge || block instanceof BufferedItemBridge)) {
-                Object conf = build.config();
-                if (conf instanceof Point2) {
-                    Point2 p = (Point2) conf;
-                    if (Vars.world != null) {
-                        Tile link = Vars.world.tile(build.tileX() + p.x, build.tileY() + p.y);
-                        if (link != null && link.build != null) {
-                            checkAndAdd(queue, visited, link.build, group, team);
-                            for (int i = 0; i < 4; i++) {
-                                checkAndAdd(queue, visited, link.build.nearby(i), group, team);
-                            }
-                        }
-                    }
-                }
-            } else if (cachedTraverseBridges && build instanceof DuctBridgeBuild) {
-                Building linked = ((DuctBridgeBuild) build).findLink();
-                if (linked != null) {
-                    checkAndAdd(queue, visited, linked, group, team);
-                    for (int i = 0; i < 4; i++) {
-                        checkAndAdd(queue, visited, linked.nearby(i), group, team);
-                    }
-                }
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandConfiguredBridgeFallback(queue, visited, build, group, team);
+            } else if (cachedTraverseBridges && build instanceof DirectionBridgeBuild) {
+                expandDirectionBridgeLinks(queue, visited, (DirectionBridgeBuild) build, group, team, true);
             } else if (cachedTraverseBridges && isConveyorTraversable(block)) {
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandAllAdjacent(queue, visited, build, group, team);
             }
         } else if (group == BlockGroup.CONDUIT) {
             if (block instanceof Conduit) {
-                checkAndAdd(queue, visited, build.front(), group, team);
-                checkAndAdd(queue, visited, build.back(), group, team);
-                for (int i = 0; i < 4; i++) {
-                    Building near = build.nearby(i);
-                    if (near != null && near.front() == build) {
-                        checkAndAdd(queue, visited, near, group, team);
-                    }
-                }
+                expandDirectionalBelt(queue, visited, build, group, team);
             } else if (cachedTraverseBridges && build instanceof LiquidBridgeBuild) {
-                LiquidBridgeBuild bridgeBuild = (LiquidBridgeBuild) build;
-                if (bridgeBuild.link != -1 && Vars.world != null) {
-                    Building linked = Vars.world.build(bridgeBuild.link);
-                    if (linked != null) {
-                        checkAndAdd(queue, visited, linked, group, team);
-                        for (int i = 0; i < 4; i++) {
-                            checkAndAdd(queue, visited, linked.nearby(i), group, team);
-                        }
-                    }
-                }
-                if (bridgeBuild.incoming != null && Vars.world != null) {
-                    for (int i = 0; i < bridgeBuild.incoming.size; i++) {
-                        Building src = Vars.world.build(bridgeBuild.incoming.get(i));
-                        if (src != null) {
-                            checkAndAdd(queue, visited, src, group, team);
-                            for (int k = 0; k < 4; k++) {
-                                checkAndAdd(queue, visited, src.nearby(k), group, team);
-                            }
-                        }
-                    }
-                }
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandItemBridgeLinks(queue, visited, (LiquidBridgeBuild) build, group, team, true);
             } else if (cachedTraverseBridges && block instanceof LiquidBridge) {
-                Object conf = build.config();
-                if (conf instanceof Point2) {
-                    Point2 p = (Point2) conf;
-                    if (Vars.world != null) {
-                        Tile link = Vars.world.tile(build.tileX() + p.x, build.tileY() + p.y);
-                        if (link != null && link.build != null) {
-                            checkAndAdd(queue, visited, link.build, group, team);
-                            for (int i = 0; i < 4; i++) {
-                                checkAndAdd(queue, visited, link.build.nearby(i), group, team);
-                            }
-                        }
-                    }
-                }
+                expandConfiguredBridgeFallback(queue, visited, build, group, team);
             } else if (cachedTraverseBridges && build instanceof DirectionBridgeBuild) {
-                Building linked = ((DirectionBridgeBuild) build).findLink();
-                if (linked != null) {
-                    checkAndAdd(queue, visited, linked, group, team);
-                    for (int i = 0; i < 4; i++) {
-                        checkAndAdd(queue, visited, linked.nearby(i), group, team);
-                    }
-                }
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandDirectionBridgeLinks(queue, visited, (DirectionBridgeBuild) build, group, team, true);
             } else if (cachedTraverseBridges && isConduitTraversable(block)) {
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandAllAdjacent(queue, visited, build, group, team);
             }
-        } else if (group == BlockGroup.ITEM_BRIDGE) {
-            if (build instanceof ItemBridgeBuild) {
-                ItemBridgeBuild bridgeBuild = (ItemBridgeBuild) build;
-                if (bridgeBuild.link != -1 && Vars.world != null) {
-                    Building linked = Vars.world.build(bridgeBuild.link);
-                    checkAndAdd(queue, visited, linked, group, team);
+        } else if (group == BlockGroup.ITEM_BRIDGE || group == BlockGroup.LIQUID_BRIDGE) {
+            if (getGroup(block) == group) {
+                if (build instanceof ItemBridgeBuild) {
+                    expandItemBridgeLinks(queue, visited, (ItemBridgeBuild) build, group, team, false);
+                } else if (build instanceof DirectionBridgeBuild) {
+                    expandDirectionBridgeLinks(queue, visited, (DirectionBridgeBuild) build, group, team, false);
+                } else if (block instanceof ItemBridge) {
+                    expandConfiguredBridgeFallback(queue, visited, build, group, team);
                 }
-                if (bridgeBuild.incoming != null && Vars.world != null) {
-                    for (int i = 0; i < bridgeBuild.incoming.size; i++) {
-                        Building src = Vars.world.build(bridgeBuild.incoming.get(i));
-                        checkAndAdd(queue, visited, src, group, team);
-                    }
-                }
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
-            } else if (build instanceof DuctBridgeBuild) {
-                Building linked = ((DuctBridgeBuild) build).findLink();
-                checkAndAdd(queue, visited, linked, group, team);
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
-            } else {
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
-            }
-        } else if (group == BlockGroup.LIQUID_BRIDGE) {
-            if (build instanceof LiquidBridgeBuild) {
-                LiquidBridgeBuild bridgeBuild = (LiquidBridgeBuild) build;
-                if (bridgeBuild.link != -1 && Vars.world != null) {
-                    Building linked = Vars.world.build(bridgeBuild.link);
-                    checkAndAdd(queue, visited, linked, group, team);
-                }
-                if (bridgeBuild.incoming != null && Vars.world != null) {
-                    for (int i = 0; i < bridgeBuild.incoming.size; i++) {
-                        Building src = Vars.world.build(bridgeBuild.incoming.get(i));
-                        checkAndAdd(queue, visited, src, group, team);
-                    }
-                }
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
-            } else if (build instanceof DirectionBridgeBuild) {
-                Building linked = ((DirectionBridgeBuild) build).findLink();
-                checkAndAdd(queue, visited, linked, group, team);
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
-            } else {
-                for (int i = 0; i < 4; i++) {
-                    checkAndAdd(queue, visited, build.nearby(i), group, team);
-                }
+                expandBridgeAdjacent(queue, visited, build, group, team);
+            } else if (cachedTraverseBridges && isDirectionalBelt(block)) {
+                expandDirectionalBelt(queue, visited, build, group, team);
+            } else if (cachedTraverseBridges && isLineConnector(block, group)) {
+                expandAllAdjacent(queue, visited, build, group, team);
             }
         } else if (group == BlockGroup.WALL || group == BlockGroup.DRILL) {
             if (build.proximity != null) {
@@ -836,6 +764,205 @@ public class SmartUpgradeFeature extends Feature {
                 }
             }
         }
+    }
+
+    private void expandDirectionalBelt(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            Building build,
+            BlockGroup group,
+            Team team) {
+        checkAndAdd(queue, visited, build.front(), group, team);
+        checkAndAdd(queue, visited, build.back(), group, team);
+        for (int i = 0; i < 4; i++) {
+            Building near = build.nearby(i);
+            if (near != null && near.front() == build) {
+                checkAndAdd(queue, visited, near, group, team);
+            }
+        }
+    }
+
+    private void expandAllAdjacent(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            Building build,
+            BlockGroup group,
+            Team team) {
+        for (int i = 0; i < 4; i++) {
+            checkAndAdd(queue, visited, build.nearby(i), group, team);
+        }
+    }
+
+    private void expandBridgeAdjacent(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            Building build,
+            BlockGroup group,
+            Team team) {
+        boolean hasOutgoing = getOutgoingBridge(build, group, team) != null;
+        if (build.proximity != null && !build.proximity.isEmpty()) {
+            for (Building near : build.proximity) {
+                checkAndAddBridgeAdjacent(queue, visited, build, near, group, team, hasOutgoing);
+            }
+            return;
+        }
+        for (int i = 0; i < 4; i++) {
+            checkAndAddBridgeAdjacent(queue, visited, build, build.nearby(i), group, team, hasOutgoing);
+        }
+    }
+
+    private void checkAndAddBridgeAdjacent(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            Building bridge,
+            @Nullable Building near,
+            BlockGroup group,
+            Team team,
+            boolean hasOutgoing) {
+        if (near == null) {
+            return;
+        }
+        if (getGroup(near.block) == group) {
+            checkAndAdd(queue, visited, near, group, team);
+            return;
+        }
+        if (!cachedTraverseBridges) {
+            return;
+        }
+        if (hasOutgoing && isDirectionalBelt(near.block) && near.front() != bridge) {
+            return;
+        }
+        checkAndAdd(queue, visited, near, group, team);
+    }
+
+    private void expandItemBridgeLinks(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            ItemBridgeBuild bridgeBuild,
+            BlockGroup group,
+            Team team,
+            boolean includeLinkedAdjacent) {
+        if (bridgeBuild.link != -1 && Vars.world != null) {
+            Building linked = Vars.world.build(bridgeBuild.link);
+            if (linked != null) {
+                checkAndAdd(queue, visited, linked, group, team);
+                if (includeLinkedAdjacent) {
+                    expandAllAdjacent(queue, visited, linked, group, team);
+                }
+            }
+        }
+        if (bridgeBuild.incoming != null && Vars.world != null) {
+            for (int i = 0; i < bridgeBuild.incoming.size; i++) {
+                Building src = Vars.world.build(bridgeBuild.incoming.get(i));
+                if (src != null) {
+                    checkAndAdd(queue, visited, src, group, team);
+                    if (includeLinkedAdjacent) {
+                        expandAllAdjacent(queue, visited, src, group, team);
+                    }
+                }
+            }
+        }
+        if (includeLinkedAdjacent) {
+            expandAllAdjacent(queue, visited, bridgeBuild, group, team);
+        }
+    }
+
+    private void expandDirectionBridgeLinks(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            DirectionBridgeBuild bridgeBuild,
+            BlockGroup group,
+            Team team,
+            boolean includeLinkedAdjacent) {
+        Building linked = bridgeBuild.findLink();
+        if (linked != null) {
+            checkAndAdd(queue, visited, linked, group, team);
+            if (includeLinkedAdjacent) {
+                expandAllAdjacent(queue, visited, linked, group, team);
+            }
+        }
+        if (bridgeBuild.occupied != null) {
+            for (DirectionBridgeBuild src : bridgeBuild.occupied) {
+                if (src != null) {
+                    checkAndAdd(queue, visited, src, group, team);
+                    if (includeLinkedAdjacent) {
+                        expandAllAdjacent(queue, visited, src, group, team);
+                    }
+                }
+            }
+        }
+        if (includeLinkedAdjacent) {
+            expandAllAdjacent(queue, visited, bridgeBuild, group, team);
+        }
+    }
+
+    private void expandConfiguredBridgeFallback(
+            Seq<Tile> queue,
+            ObjectSet<Tile> visited,
+            Building build,
+            BlockGroup group,
+            Team team) {
+        Object conf = build.config();
+        if (conf instanceof Point2 && Vars.world != null) {
+            Point2 p = (Point2) conf;
+            Tile link = Vars.world.tile(build.tileX() + p.x, build.tileY() + p.y);
+            if (link != null && link.build != null) {
+                checkAndAdd(queue, visited, link.build, group, team);
+                expandAllAdjacent(queue, visited, link.build, group, team);
+            }
+        }
+    }
+
+    static @Nullable Building getOutgoingBridge(Building build, BlockGroup group, Team team) {
+        if (build instanceof ItemBridgeBuild) {
+            ItemBridgeBuild bridgeBuild = (ItemBridgeBuild) build;
+            if (bridgeBuild.link == -1 || Vars.world == null) {
+                return null;
+            }
+            Building linked = Vars.world.build(bridgeBuild.link);
+            return linked != null && linked.team == team && getGroup(linked.block) == group ? linked : null;
+        }
+        if (build instanceof DirectionBridgeBuild) {
+            Building linked = ((DirectionBridgeBuild) build).findLink();
+            return linked != null && linked.team == team && getGroup(linked.block) == group ? linked : null;
+        }
+        return null;
+    }
+
+    static boolean hasSideConnection(Building build, BlockGroup group) {
+        if (build.proximity != null && !build.proximity.isEmpty()) {
+            for (Building near : build.proximity) {
+                if (isSideConnection(build, near, group)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (int i = 0; i < 4; i++) {
+            if (isSideConnection(build, build.nearby(i), group)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSideConnection(Building build, @Nullable Building near, BlockGroup group) {
+        if (near == null || near.tile == null || near.block == null) {
+            return false;
+        }
+        if (getGroup(near.block) == group) {
+            return false;
+        }
+        if (isDirectionalBelt(near.block)) {
+            return near.front() == build;
+        }
+        if (group == BlockGroup.ITEM_BRIDGE) {
+            return near.block.hasItems;
+        }
+        if (group == BlockGroup.LIQUID_BRIDGE) {
+            return near.block.hasLiquids;
+        }
+        return false;
     }
 
     private void checkAndAdd(Seq<Tile> queue, ObjectSet<Tile> visited,
@@ -867,12 +994,14 @@ public class SmartUpgradeFeature extends Feature {
                 queue.add(tile);
             }
         } else if (group == BlockGroup.ITEM_BRIDGE) {
-            if (getGroup(block) == BlockGroup.ITEM_BRIDGE) {
+            if (getGroup(block) == BlockGroup.ITEM_BRIDGE
+                    || (cachedTraverseBridges && isConveyorLineBlock(block))) {
                 visited.add(tile);
                 queue.add(tile);
             }
         } else if (group == BlockGroup.LIQUID_BRIDGE) {
-            if (getGroup(block) == BlockGroup.LIQUID_BRIDGE) {
+            if (getGroup(block) == BlockGroup.LIQUID_BRIDGE
+                    || (cachedTraverseBridges && isConduitLineBlock(block))) {
                 visited.add(tile);
                 queue.add(tile);
             }
@@ -884,10 +1013,31 @@ public class SmartUpgradeFeature extends Feature {
         }
     }
 
-    private boolean isConveyorTraversable(Block block) {
+    private static boolean isDirectionalConveyor(Block block) {
+        return block instanceof Conveyor || block instanceof StackConveyor || block instanceof Duct;
+    }
+
+    private static boolean isDirectionalBelt(Block block) {
+        return isDirectionalConveyor(block) || block instanceof Conduit;
+    }
+
+    private static boolean isLineConnector(Block block, BlockGroup group) {
+        return group == BlockGroup.ITEM_BRIDGE
+                ? isConveyorTraversable(block)
+                : isConduitTraversable(block);
+    }
+
+    private static boolean isConveyorLineBlock(Block block) {
+        return isDirectionalConveyor(block) || isConveyorTraversable(block);
+    }
+
+    private static boolean isConduitLineBlock(Block block) {
+        return block instanceof Conduit || isConduitTraversable(block);
+    }
+
+    static boolean isConveyorTraversable(Block block) {
         return block instanceof Junction
-                || block instanceof ItemBridge
-                || block instanceof DuctBridge
+                || getGroup(block) == BlockGroup.ITEM_BRIDGE
                 || block instanceof Router
                 || block instanceof Sorter
                 || block instanceof OverflowGate
@@ -895,10 +1045,9 @@ public class SmartUpgradeFeature extends Feature {
                 || block instanceof OverflowDuct;
     }
 
-    private boolean isConduitTraversable(Block block) {
+    static boolean isConduitTraversable(Block block) {
         return block instanceof LiquidJunction
                 || block instanceof LiquidRouter
-                || block instanceof LiquidBridge
-                || block instanceof DirectionLiquidBridge;
+                || getGroup(block) == BlockGroup.LIQUID_BRIDGE;
     }
 }
