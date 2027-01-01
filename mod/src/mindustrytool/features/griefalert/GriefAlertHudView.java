@@ -10,6 +10,7 @@ import arc.scene.ui.layout.Table;
 import mindustry.Vars;
 import mindustry.gen.Icon;
 import mindustrytool.components.WebStyles;
+import mindustrytool.features.griefalert.GriefAlertInfo.Kind;
 import solim.core.Component;
 import solim.layout.Row;
 import solim.reactive.Readable;
@@ -69,12 +70,18 @@ public class GriefAlertHudView extends Component {
     }
 
     private static String alertText(GriefAlertInfo alert) {
-        return Core.bundle.format("feature.grief-alert.alert",
-                alert.builderName,
-                alert.blockName,
-                String.valueOf(alert.tileX),
-                String.valueOf(alert.tileY),
-                String.valueOf(alert.coreTileX),
-                String.valueOf(alert.coreTileY));
+        return alert.kind == Kind.UNIT_BUILD
+                ? Core.bundle.format("feature.grief-alert.alert.unit-build",
+                        alert.builderName,
+                        alert.blockName,
+                        String.valueOf(alert.tileX),
+                        String.valueOf(alert.tileY))
+                : Core.bundle.format("feature.grief-alert.alert",
+                        alert.builderName,
+                        alert.blockName,
+                        String.valueOf(alert.tileX),
+                        String.valueOf(alert.tileY),
+                        String.valueOf(alert.coreTileX),
+                        String.valueOf(alert.coreTileY));
     }
 }

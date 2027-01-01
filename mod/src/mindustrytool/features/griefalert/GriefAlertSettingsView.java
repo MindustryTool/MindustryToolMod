@@ -30,6 +30,7 @@ public class GriefAlertSettingsView extends Component {
         return SettingScaffold.build(() -> {
             headerCard();
             generalCard();
+            processorChecksCard();
             monitoredBlocksCard();
             keybindsCard();
         });
@@ -65,6 +66,12 @@ public class GriefAlertSettingsView extends Component {
                                     .map(v -> Core.bundle.format("feature.grief-alert.settings.seconds",
                                             Math.round(v != null ? v : GriefAlertFeature.DEFAULT_DURATION))));
                 });
+    }
+
+    private Component processorChecksCard() {
+        return SettingCard.section(Icon.logic, Core.bundle.get("feature.grief-alert.settings.section.processor"),
+                () -> switchToggle(Core.bundle.get("feature.grief-alert.settings.unit-build"),
+                        feature.unitBuildAlertConfig.signal()).props(growX()));
     }
 
     private Component monitoredBlocksCard() {

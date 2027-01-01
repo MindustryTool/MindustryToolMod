@@ -21,22 +21,32 @@ import arc.Core;
 import arc.Events;
 import arc.graphics.Camera;
 import arc.scene.Element;
+import arc.scene.Group;
+import arc.scene.ui.Label;
 import arc.scene.ui.layout.Table;
+import arc.struct.ObjectMap;
 import arc.util.I18NBundle;
 import arc.util.Nullable;
+import java.util.Locale;
 import mindustry.Vars;
 import mindustry.core.ContentLoader;
 import mindustry.core.Control;
 import mindustry.core.GameState;
 import mindustry.core.World;
 import mindustry.game.EventType.BlockBuildBeginEvent;
+import mindustry.game.EventType.BlockBuildEndEvent;
+import mindustry.game.EventType.ConfigEvent;
 import mindustry.game.Team;
+import mindustry.gen.Player;
 import mindustry.gen.UnitEntity;
 import mindustry.input.DesktopInput;
 import mindustry.world.Tile;
 import mindustry.world.blocks.ConstructBlock;
+import mindustry.world.blocks.logic.LogicBlock;
+import mindustry.world.blocks.logic.LogicBlock.LogicBuild;
 import mindustry.world.blocks.power.PowerGenerator;
 import mindustry.world.blocks.storage.CoreBlock;
+import mindustrytool.features.griefalert.GriefAlertInfo.Kind;
 import mindustrytool.test.MindustryTestEnv;
 import solim.reactive.Effect;
 import solim.reactive.Readable;
@@ -64,6 +74,8 @@ class GriefAlertFeatureTest extends MindustryTestEnv {
     private static @Nullable CoreBlock coreBlock;
     private static @Nullable PowerGenerator reactorBlock;
     private static @Nullable ConstructBlock constructBlock;
+    private static @Nullable LogicBlock logicBlock;
+    private static @Nullable LogicBlock worldLogicBlock;
 
     @BeforeAll
     static void initCore() {
@@ -79,6 +91,11 @@ class GriefAlertFeatureTest extends MindustryTestEnv {
         reactorBlock = new PowerGenerator("grief-alert-test-reactor");
         reactorBlock.explosionRadius = 20;
         constructBlock = new ConstructBlock(1);
+        logicBlock = new LogicBlock("grief-alert-test-logic");
+        logicBlock.localizedName = "Micro Processor";
+        worldLogicBlock = new LogicBlock("grief-alert-test-world-logic");
+        worldLogicBlock.privileged = true;
+        worldLogicBlock.localizedName = "World Processor";
     }
 
     @BeforeEach
@@ -316,6 +333,227 @@ class GriefAlertFeatureTest extends MindustryTestEnv {
         assertTrue(root.fillParent, "Root table must fill parent");
         assertEquals(1, root.getCells().size, "Root table must hold exactly 1 banner cell");
         view.dispose();
+    }
+
+    @Test
+    void unitBuild_configEventByTeammateRaisesAlertWithoutRadiusLimit() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("griefer", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild logic = createLogicBuild(logicBlock, 120, 140, Team.sharded, "ucontrol build 1 2 @thorium-reactor 0 0");
+
+        Events.fire(new ConfigEvent(logic, teammate, new byte[0]));
+
+        GriefAlertInfo alert = feature.activeAlert();
+        assertNotNull(alert);
+        assertEquals(Kind.UNIT_BUILD, alert.kind);
+        assertEquals("griefer", alert.builderName);
+        assertEquals("Micro Processor", alert.blockName);
+        assertEquals(120, alert.tileX);
+        assertEquals(140, alert.tileY);
+    }
+
+    @Test
+    void unitBuild_buildEndEventByTeammateRaisesAlert() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("builder", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild logic = createLogicBuild(logicBlock, 40, 50, Team.sharded, "ucontrol build 1 2 @copper-wall 0 0");
+        UnitEntity unit = unitFor(teammate);
+
+        Events.fire(new BlockBuildEndEvent(logic.tile, unit, Team.sharded, false, new byte[0]));
+
+        GriefAlertInfo alert = feature.activeAlert();
+        assertNotNull(alert);
+        assertEquals(Kind.UNIT_BUILD, alert.kind);
+        assertEquals("builder", alert.builderName);
+        assertEquals(40, alert.tileX);
+        assertEquals(50, alert.tileY);
+    }
+
+    @Test
+    void unitBuild_ignoresBreakingBuildEndEvent() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("builder", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild logic = createLogicBuild(logicBlock, 40, 50, Team.sharded, "ucontrol build 1 2 @copper-wall 0 0");
+        UnitEntity unit = unitFor(teammate);
+
+        Events.fire(new BlockBuildEndEvent(logic.tile, unit, Team.sharded, true, new byte[0]));
+
+        assertFalse(feature.hasActiveAlert());
+    }
+
+    @Test
+    void unitBuild_ignoresSelfEnemyAndNullPlayer() {
+        Player local = createPlayer("me", Team.sharded);
+        Player enemy = createPlayer("enemy", Team.crux);
+        Vars.player = local;
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild shardedLogic = createLogicBuild(logicBlock, 10, 10, Team.sharded,
+                "ucontrol build 1 2 @copper-wall 0 0");
+        LogicBuild cruxLogic = createLogicBuild(logicBlock, 20, 20, Team.crux, "ucontrol build 1 2 @copper-wall 0 0");
+
+        Events.fire(new ConfigEvent(shardedLogic, local, new byte[0]));
+        assertFalse(feature.hasActiveAlert(), "Local player's own edit must be ignored");
+
+        Events.fire(new ConfigEvent(cruxLogic, enemy, new byte[0]));
+        assertFalse(feature.hasActiveAlert(), "Enemy team edit must be ignored");
+
+        Events.fire(new ConfigEvent(shardedLogic, null, new byte[0]));
+        assertFalse(feature.hasActiveAlert(), "ConfigEvent without a human player must be ignored");
+
+        Events.fire(new BlockBuildEndEvent(shardedLogic.tile, null, Team.sharded, false, new byte[0]));
+        assertFalse(feature.hasActiveAlert(), "Autonomous unit placement without a player must be ignored");
+    }
+
+    @Test
+    void unitBuild_ignoresNonCodeConfigEvents() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("teammate", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild logic = createLogicBuild(logicBlock, 10, 10, Team.sharded, "ucontrol build 1 2 @copper-wall 0 0");
+
+        Events.fire(new ConfigEvent(logic, teammate, 42));
+        Events.fire(new ConfigEvent(logic, teammate, "tag"));
+        Events.fire(new ConfigEvent(logic, teammate, 'A'));
+
+        assertFalse(feature.hasActiveAlert(), "Link, tag, and icon config events must not re-alert");
+    }
+
+    @Test
+    void unitBuild_ignoresPrivilegedWorldProcessor() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("teammate", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild worldLogic = createLogicBuild(worldLogicBlock, 10, 10, Team.sharded,
+                "ucontrol build 1 2 @copper-wall 0 0");
+
+        Events.fire(new ConfigEvent(worldLogic, teammate, new byte[0]));
+
+        assertFalse(feature.hasActiveAlert(), "Privileged world-processors must be skipped");
+    }
+
+    @Test
+    void unitBuild_ignoresCommentsStringsAndOtherUnitControlCommands() {
+        assertFalse(GriefAlertFeature.containsUnitBuild("# ucontrol build 1 2 @copper-wall 0 0"));
+        assertFalse(GriefAlertFeature.containsUnitBuild("print \"ucontrol build 1 2 @copper-wall 0 0\""));
+        assertFalse(GriefAlertFeature.containsUnitBuild("ucontrol move 10 20 0 0 0"));
+        assertFalse(GriefAlertFeature.containsUnitBuild("ucontrol mine 10 20 0 0 0"));
+        assertFalse(GriefAlertFeature.containsUnitBuild(""));
+        assertFalse(GriefAlertFeature.containsUnitBuild(null));
+        assertTrue(GriefAlertFeature.containsUnitBuild("not_a_real_op foo\nucontrol build 1 2 @copper-wall 0 0"));
+    }
+
+    @Test
+    void unitBuild_respectsToggleAndDisabledFeature() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("teammate", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        LogicBuild logic = createLogicBuild(logicBlock, 10, 10, Team.sharded, "ucontrol build 1 2 @copper-wall 0 0");
+
+        feature.unitBuildAlertConfig.set(false);
+        Events.fire(new ConfigEvent(logic, teammate, new byte[0]));
+        assertFalse(feature.hasActiveAlert(), "Disabled unit build toggle must stay silent");
+
+        feature.unitBuildAlertConfig.set(true);
+        feature.enabled().set(false);
+        Events.fire(new ConfigEvent(logic, teammate, new byte[0]));
+        assertFalse(feature.hasActiveAlert(), "Disabled feature must stay silent");
+    }
+
+    @Test
+    void unitBuild_hasNoCooldownAndReplacesActiveAlertImmediately() {
+        Vars.player = createPlayer("me", Team.sharded);
+        Player teammate = createPlayer("teammate", Team.sharded);
+        GriefAlertFeature feature = enabledFeature();
+        placeCore(CORE_TILE_X, CORE_TILE_Y);
+        fireReactorBuild(REACTOR_TILE_X, REACTOR_TILE_Y);
+        assertEquals(Kind.REACTOR, feature.activeAlert().kind);
+
+        LogicBuild first = createLogicBuild(logicBlock, 15, 25, Team.sharded, "ucontrol build 1 2 @copper-wall 0 0");
+        LogicBuild second = createLogicBuild(logicBlock, 35, 45, Team.sharded, "ucontrol build 3 4 @copper-wall 0 0");
+        Events.fire(new ConfigEvent(first, teammate, new byte[0]));
+        assertEquals(15, feature.activeAlert().tileX);
+
+        Events.fire(new ConfigEvent(second, teammate, new byte[0]));
+        assertEquals(35, feature.activeAlert().tileX);
+        assertEquals(Kind.UNIT_BUILD, feature.activeAlert().kind);
+    }
+
+    @Test
+    void hudView_formatsUnitBuildAlertWithDedicatedBundleKey() {
+        I18NBundle previousBundle = Core.bundle;
+        try {
+            I18NBundle bundle = I18NBundle.createEmptyBundle();
+            ObjectMap<String, String> properties = new ObjectMap<>();
+            properties.put("feature.grief-alert.alert.unit-build", "UNIT_BUILD {0} {1} ({2},{3})");
+            Field propField = I18NBundle.class.getDeclaredField("properties");
+            propField.setAccessible(true);
+            propField.set(bundle, properties);
+            Field localeField = I18NBundle.class.getDeclaredField("locale");
+            localeField.setAccessible(true);
+            localeField.set(bundle, Locale.ROOT);
+            Core.bundle = bundle;
+
+            GriefAlertFeature feature = enabledFeature();
+            GriefAlertHudView view = new GriefAlertHudView(feature);
+            feature.raiseAlert(GriefAlertInfo.unitBuild("griefer", "Micro Processor", 12, 34, 96f, 272f));
+            flushEffects();
+
+            Label label = findFirstLabel(view.element());
+            assertNotNull(label);
+            assertEquals("UNIT_BUILD griefer Micro Processor (12,34)", label.getText().toString());
+            view.dispose();
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        } finally {
+            Core.bundle = previousBundle;
+        }
+    }
+
+    private @Nullable Label findFirstLabel(Element element) {
+        if (element instanceof Label) {
+            return (Label) element;
+        }
+        if (element instanceof Group) {
+            Group group = (Group) element;
+            for (int i = 0; i < group.getChildren().size; i++) {
+                Label found = findFirstLabel(group.getChildren().get(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Player createPlayer(String name, Team team) {
+        Player player = Player.create();
+        player.name = name;
+        player.team(team);
+        return player;
+    }
+
+    private UnitEntity unitFor(Player player) {
+        UnitEntity unit = new UnitEntity() {
+            @Override
+            public Player getPlayer() {
+                return player;
+            }
+        };
+        return unit;
+    }
+
+    private LogicBuild createLogicBuild(LogicBlock block, int x, int y, Team team, String code) {
+        Tile tile = new Tile(x, y);
+        LogicBuild build = block.new LogicBuild();
+        build.block = block;
+        build.tile = tile;
+        build.team = team;
+        build.code = code;
+        tile.build = build;
+        return build;
     }
 
     private void placeCore(int x, int y) {
