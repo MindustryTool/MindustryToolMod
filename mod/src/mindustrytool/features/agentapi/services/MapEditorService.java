@@ -36,6 +36,7 @@ import mindustry.content.Blocks;
 import mindustry.ctype.ContentType;
 import mindustry.editor.MapEditorDialog;
 import mindustry.editor.MapView;
+import mindustry.game.Gamemode;
 import mindustry.game.Rules;
 import mindustry.game.Schematic;
 import mindustry.game.Schematic.Stile;
@@ -237,14 +238,20 @@ public final class MapEditorService {
 
     public Map<String, Object> playtest() {
         requireEditorOpen();
-        try {
-            Reflect.invoke(Vars.ui.editor, "playtest");
-        } catch (Throwable t) {
-            throw AgentApiException.unavailable("Failed to launch playtest: " + t.getMessage());
+        mindustry.maps.Map map = Vars.ui.editor.save();
+        if (map == null) {
+            throw AgentApiException.unavailable("Failed to save map before playtest");
         }
+        Gamemode mode = Gamemode.survival.valid(map) ? Gamemode.survival
+                : (Gamemode.attack.valid(map) ? Gamemode.attack : Gamemode.sandbox);
+        activeMapName = map.name();
+        dirty = false;
+        Vars.ui.editor.hide();
+        Vars.control.playMap(map, map.applyRules(mode), true);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("started", true);
-        result.put("mapName", Vars.editor.tags.get("name", ""));
+        result.put("mode", mode.name());
+        result.put("mapName", map.name());
         result.put("width", Vars.editor.width());
         result.put("height", Vars.editor.height());
         return result;

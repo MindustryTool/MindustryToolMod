@@ -60,5 +60,20 @@ class OverlayAndDiagnosticsTest extends ArcTestEnv {
         assertEquals(AgentOverlayRenderer.MAX_ANNOTATIONS, renderer.activeCount());
 
         assertThrows(AgentApiException.class, () -> AgentOverlayRenderer.parseColor("not-a-color-xyz", new Color()));
+
+        renderer.clear();
+        ArrayNode badBatch = AgentApiJson.nodes().arrayNode();
+        ObjectNode good = badBatch.addObject();
+        good.put("type", "circle");
+        good.put("x", 1);
+        good.put("y", 2);
+        good.put("radius", 3);
+        ObjectNode bad = badBatch.addObject();
+        bad.put("type", "pyramid");
+        bad.put("x", 1);
+        bad.put("y", 2);
+        assertThrows(AgentApiException.class,
+                () -> renderer.draw("atomic", AgentOverlayRenderer.SPACE_WORLD, badBatch, 0f, false));
+        assertEquals(0, renderer.activeCount());
     }
 }

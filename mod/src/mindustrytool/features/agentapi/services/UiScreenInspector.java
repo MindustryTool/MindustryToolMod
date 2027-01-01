@@ -34,11 +34,11 @@ import mindustry.Vars;
 import mindustry.game.MapObjectives.ObjectiveMarker;
 import mindustry.game.MapObjectives.ShapeTextMarker;
 import mindustry.game.MapObjectives.TextMarker;
-import mindustry.gen.Building;
 import mindustry.gen.Drawc;
 import mindustry.gen.Groups;
 import mindustry.gen.Player;
 import mindustry.gen.WorldLabel;
+import mindustry.world.Tile;
 import mindustry.world.blocks.logic.MessageBlock.MessageBuild;
 
 public final class UiScreenInspector {
@@ -236,18 +236,35 @@ public final class UiScreenInspector {
             }
         }
 
-        if (Groups.build != null) {
-            for (Building build : Groups.build) {
-                if (items.size() >= cap) {
-                    return items;
-                }
-                if (!(build instanceof MessageBuild)) {
-                    continue;
-                }
-                MessageBuild msg = (MessageBuild) build;
-                String text = msg.message != null ? msg.message.toString().trim() : "";
-                if (!text.isEmpty()) {
-                    addWorldEntry(items, "message", text, msg.x, msg.y, coordMode, maxW, maxH, lowerQuery, scratch);
+        if (Vars.world != null) {
+            float halfW = Core.camera.width * 0.5f;
+            float halfH = Core.camera.height * 0.5f;
+            int tileSize = Vars.tilesize > 0 ? Vars.tilesize : 8;
+            int minX = Math.max(0, (int) Math.floor((Core.camera.position.x - halfW) / tileSize) - 1);
+            int minY = Math.max(0, (int) Math.floor((Core.camera.position.y - halfH) / tileSize) - 1);
+            int maxX = Math.min(Vars.world.width() - 1, (int) Math.ceil((Core.camera.position.x + halfW) / tileSize) + 1);
+            int maxY = Math.min(Vars.world.height() - 1, (int) Math.ceil((Core.camera.position.y + halfH) / tileSize) + 1);
+            if (maxX - minX > 160) {
+                int midX = (minX + maxX) / 2;
+                minX = Math.max(0, midX - 80);
+                maxX = Math.min(Vars.world.width() - 1, midX + 80);
+            }
+            if (maxY - minY > 160) {
+                int midY = (minY + maxY) / 2;
+                minY = Math.max(0, midY - 80);
+                maxY = Math.min(Vars.world.height() - 1, midY + 80);
+            }
+            for (int ty = minY; ty <= maxY && items.size() < cap; ty++) {
+                for (int tx = minX; tx <= maxX && items.size() < cap; tx++) {
+                    Tile tile = Vars.world.tile(tx, ty);
+                    if (tile == null || !(tile.build instanceof MessageBuild)) {
+                        continue;
+                    }
+                    MessageBuild msg = (MessageBuild) tile.build;
+                    String text = msg.message != null ? msg.message.toString().trim() : "";
+                    if (!text.isEmpty()) {
+                        addWorldEntry(items, "message", text, msg.x, msg.y, coordMode, maxW, maxH, lowerQuery, scratch);
+                    }
                 }
             }
         }

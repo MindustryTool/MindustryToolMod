@@ -4,6 +4,7 @@ import arc.Core;
 import arc.scene.Element;
 import arc.scene.Group;
 import arc.scene.ui.Button;
+import arc.scene.ui.Dialog;
 import arc.scene.ui.Label;
 import arc.scene.ui.TextButton;
 import arc.scene.ui.TextField;
@@ -70,8 +71,33 @@ public final class UiRefRegistry {
         }
         if (text != null && !text.trim().isEmpty()) {
             String query = text.trim().toLowerCase(Locale.ROOT);
+            Element searchRoot = topVisibleDialog(root);
+            if (searchRoot != null) {
+                Element dialogExact = findByText(searchRoot, query, true, 0, new IdentityHashMap<>());
+                if (dialogExact != null) {
+                    return dialogExact;
+                }
+                Element dialogPartial = findByText(searchRoot, query, false, 0, new IdentityHashMap<>());
+                if (dialogPartial != null) {
+                    return dialogPartial;
+                }
+            }
             Element exact = findByText(root, query, true, 0, new IdentityHashMap<>());
             return exact != null ? exact : findByText(root, query, false, 0, new IdentityHashMap<>());
+        }
+        return null;
+    }
+
+    private static @Nullable Dialog topVisibleDialog(Element root) {
+        if (!(root instanceof Group)) {
+            return null;
+        }
+        Group group = (Group) root;
+        for (int i = group.getChildren().size - 1; i >= 0; i--) {
+            Element child = group.getChildren().get(i);
+            if (child.visible && child instanceof Dialog) {
+                return (Dialog) child;
+            }
         }
         return null;
     }
@@ -117,7 +143,7 @@ public final class UiRefRegistry {
         }
         if (element instanceof Group) {
             Group group = (Group) element;
-            for (int i = group.getChildren().size - 1; i >= 0; i--) {
+            for (int i = 0; i < group.getChildren().size; i++) {
                 Element found = findByText(group.getChildren().get(i), lowerTarget, exact, depth + 1, visited);
                 if (found != null) {
                     return found;

@@ -10,8 +10,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import mindustry.Vars;
+import mindustry.game.EventType.BlockBuildEndEvent;
 import mindustry.game.EventType.BlockDestroyEvent;
 import mindustry.game.EventType.BuildDamageEvent;
+import mindustry.game.EventType.ClientChatEvent;
 import mindustry.game.EventType.CoreChangeEvent;
 import mindustry.game.EventType.GameOverEvent;
 import mindustry.game.EventType.PlayerChatEvent;
@@ -30,6 +32,7 @@ public final class AgentEventLog {
     private final EventRecord[] buffer = new EventRecord[CAPACITY];
     private final Cons<WaveEvent> waveListener = this::onWave;
     private final Cons<BlockDestroyEvent> blockDestroyListener = this::onBlockDestroy;
+    private final Cons<BlockBuildEndEvent> blockBuildEndListener = this::onBlockBuildEnd;
     private final Cons<BuildDamageEvent> buildDamageListener = this::onBuildDamage;
     private final Cons<UnitDestroyEvent> unitDestroyListener = this::onUnitDestroy;
     private final Cons<StateChangeEvent> stateChangeListener = this::onStateChange;
@@ -37,6 +40,7 @@ public final class AgentEventLog {
     private final Cons<CoreChangeEvent> coreChangeListener = this::onCoreChange;
     private final Cons<WorldLoadEndEvent> worldLoadListener = this::onWorldLoad;
     private final Cons<PlayerChatEvent> chatListener = this::onChat;
+    private final Cons<ClientChatEvent> clientChatListener = this::onClientChat;
 
     private boolean started;
     private int writeIndex;
@@ -55,6 +59,7 @@ public final class AgentEventLog {
         started = true;
         Events.on(WaveEvent.class, waveListener);
         Events.on(BlockDestroyEvent.class, blockDestroyListener);
+        Events.on(BlockBuildEndEvent.class, blockBuildEndListener);
         Events.on(BuildDamageEvent.class, buildDamageListener);
         Events.on(UnitDestroyEvent.class, unitDestroyListener);
         Events.on(StateChangeEvent.class, stateChangeListener);
@@ -62,6 +67,7 @@ public final class AgentEventLog {
         Events.on(CoreChangeEvent.class, coreChangeListener);
         Events.on(WorldLoadEndEvent.class, worldLoadListener);
         Events.on(PlayerChatEvent.class, chatListener);
+        Events.on(ClientChatEvent.class, clientChatListener);
     }
 
     public void stop() {
@@ -71,6 +77,7 @@ public final class AgentEventLog {
         started = false;
         Events.remove(WaveEvent.class, waveListener);
         Events.remove(BlockDestroyEvent.class, blockDestroyListener);
+        Events.remove(BlockBuildEndEvent.class, blockBuildEndListener);
         Events.remove(BuildDamageEvent.class, buildDamageListener);
         Events.remove(UnitDestroyEvent.class, unitDestroyListener);
         Events.remove(StateChangeEvent.class, stateChangeListener);
@@ -78,6 +85,7 @@ public final class AgentEventLog {
         Events.remove(CoreChangeEvent.class, coreChangeListener);
         Events.remove(WorldLoadEndEvent.class, worldLoadListener);
         Events.remove(PlayerChatEvent.class, chatListener);
+        Events.remove(ClientChatEvent.class, clientChatListener);
     }
 
     public synchronized void clear() {
@@ -229,6 +237,30 @@ public final class AgentEventLog {
         data.put("sender", event.player != null ? event.player.name : "");
         data.put("message", event.message != null ? event.message : "");
         record("chat", data.get("sender") + ": " + data.get("message"), data);
+    }
+
+    private void onClientChat(ClientChatEvent event) {
+        if (!enabled.get() || event.message == null || event.message.isEmpty()) {
+            return;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("sender", "local");
+        data.put("message", event.message);
+        record("chat", "local: " + event.message, data);
+    }
+
+    private void onBlockBuildEnd(BlockBuildEndEvent event) {
+        if (!enabled.get() || event.tile == null) {
+            return;
+        }
+        if (!event.breaking) {
+            return;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("x", event.tile.x);
+        data.put("y", event.tile.y);
+        data.put("team", event.team != null ? event.team.name : "");
+        record("block_remove", "Block removed at " + event.tile.x + "," + event.tile.y, data);
     }
 
     private static final class EventRecord {

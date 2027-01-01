@@ -58,6 +58,7 @@ import mindustrytool.features.agentapi.services.SourceRepository;
 import mindustrytool.features.agentapi.services.TickStepper;
 import mindustrytool.features.agentapi.services.UiRefRegistry;
 import mindustrytool.features.agentapi.services.VirtualCursorOverlay;
+import mindustrytool.features.screenshot.ScreenshotService;
 import mindustrytool.features.agentapi.ui.AgentApiSettingsDialog;
 import mindustrytool.features.agentapi.ui.AgentChatDialog;
 import mindustrytool.features.agentapi.ui.AgentLogDialog;
@@ -358,6 +359,9 @@ public class AgentApiFeature extends Feature {
         displayCaptureBridge.register();
         virtualCursor.register();
         overlayRenderer.register();
+        ScreenshotService screenshotService = ScreenshotService.getInstance();
+        screenshotService.addBeforeUiCapture(overlayRenderer::renderScreenNow);
+        screenshotService.addBeforeUiCapture(virtualCursor::renderNow);
         attachAgentRunner(activeRouter, dispatcher);
         if (!stateListenerRegistered) {
             Events.on(StateChangeEvent.class, stateListener);
@@ -470,6 +474,9 @@ public class AgentApiFeature extends Feature {
         displayCaptureBridge.register();
         virtualCursor.register();
         overlayRenderer.register();
+        ScreenshotService screenshotService = ScreenshotService.getInstance();
+        screenshotService.addBeforeUiCapture(overlayRenderer::renderScreenNow);
+        screenshotService.addBeforeUiCapture(virtualCursor::renderNow);
         nextEventLog.start();
         commandLog.open();
         AgentApiRouter activeRouter = buildRouter(
