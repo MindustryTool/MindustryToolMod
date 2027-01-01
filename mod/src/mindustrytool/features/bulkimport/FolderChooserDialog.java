@@ -14,6 +14,7 @@ import mindustry.Vars;
 import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustry.ui.dialogs.FileChooserDialog;
+import mindustrytool.components.FileIcon;
 import mindustrytool.components.WebStyles;
 import solim.core.Component;
 import solim.overlay.SolimDialog;
@@ -170,7 +171,7 @@ public class FolderChooserDialog extends SolimDialog {
 
                     button(dialog::navigateToTypedPath)
                             .props(style(WebStyles.secondary()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), tooltip(Core.bundle.get("bulk-import.folder.go")))
-                            .children(() -> icon(Icon.rightOpen).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6))));
+                            .children(() -> icon(FileIcon.of("chevron-right.png", Icon.right)).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6))));
                 });
 
                 card().props(growX(), height(unit(75)), prefHeight(unit(75)), padding(unit(2)), rounded(unit(2), WebStyles.Colors.SECTION_BG), border(1f, WebStyles.Colors.SECTION_BORDER)).children(() -> {

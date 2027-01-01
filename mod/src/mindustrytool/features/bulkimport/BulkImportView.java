@@ -41,7 +41,6 @@ public class BulkImportView extends Component {
 
     @Override
     protected Element build() {
-        Computed<Boolean> notRunning = running.map(r -> !Boolean.TRUE.equals(r));
         Computed<Boolean> hasResult = lastResult.map(r -> r != null);
         Computed<Boolean> hasFailures = lastResult.map(r -> r != null && r.hasFailures());
         Computed<Boolean> hasTruncatedFailures = lastResult.map(r -> r != null && r.hasTruncatedFailures());
@@ -77,12 +76,7 @@ public class BulkImportView extends Component {
         return SettingScaffold.build(() -> {
             SettingCard.header(mode.icon(), mode.title(), mode.badge(), mode.description());
 
-            column().props(growX(), gap(unit(3)), visible(notRunning)).children(() -> {
-                optionsCard();
-                sourcesCard();
-            });
-
-            column().props(growX(), visible(running)).children(() -> {
+            when(running).props(growX()).thenDo(() -> {
                 SettingCard.section(Icon.refresh, Core.bundle.get("bulk-import.section.progress"), () -> {
                     text(progressText).props(color(Color.white), growX(), left());
 
@@ -100,46 +94,57 @@ public class BulkImportView extends Component {
                                 text(Core.bundle.get("bulk-import.button.cancel"));
                             });
                 });
+            }).elseDo(() -> {
+                column().props(growX(), gap(unit(3))).children(() -> {
+                    optionsCard();
+                    sourcesCard();
+                });
             });
 
-            column().props(growX(), visible(hasResult)).children(() -> {
+            when(hasResult).props(growX()).thenDo(() -> {
                 SettingCard.card().children(() -> {
                     row().props(growX(), gap(unit(2)), center()).children(() -> {
                         icon(Icon.infoCircle).props(size(unit(5)), prefWidth(unit(5)), prefHeight(unit(5)), color(Pal.accent));
                         text(summaryTitle).props(color(Pal.accent), growX(), left());
                     });
 
-                    text(mode.emptyMessage())
-                            .props(visible(foundNothing), color(WebStyles.Colors.GHOST_FG), growX(), left(), textWrap(true));
-
-                    wrap().props(growX(), gap(unit(2))).children(() -> {
-                        text(importedText).props(color(Pal.heal), left());
-                        text(skippedText).props(color(WebStyles.Colors.GHOST_FG), left());
-                        text(failedText).props(color(Pal.remove), left());
+                    when(foundNothing).props(growX()).thenDo(() -> {
+                        text(mode.emptyMessage())
+                                .props(color(WebStyles.Colors.GHOST_FG), growX(), left(), textWrap(true));
                     });
 
-                    column().props(growX(), gap(unit(1.5f)), visible(hasFailures)).children(() -> {
-                        divider().props(color(WebStyles.Colors.SECTION_BORDER));
-                        text(Core.bundle.get("bulk-import.summary.errors-title"))
-                                .props(color(Pal.remove), growX(), left());
+                    column().props(growX(), gap(unit(1)), left()).children(() -> {
+                        text(importedText).props(color(Pal.heal), growX(), left());
+                        text(skippedText).props(color(WebStyles.Colors.GHOST_FG), growX(), left());
+                        text(failedText).props(color(Pal.remove), growX(), left());
+                    });
 
-                        card().props(growX(), maxHeight(unit(60)), padding(unit(1.5f)), rounded(unit(2), WebStyles.Colors.SECONDARY_BG), border(1f, WebStyles.Colors.SECTION_BORDER)).children(() -> {
-                            scroll().props(growX(), maxHeight(unit(56)), scrollX(false)).children(() -> {
-                                reactiveGrid(failureItems)
-                                        .columns(1)
-                                        .key(f -> f.path + "|" + f.reason + "|" + System.identityHashCode(f))
-                                        .props(growX(), gap(unit(1.5f)))
-                                        .items(failure -> column().props(growX(), gap(unit(0.5f)), left()).children(() -> {
-                                            text(failure.path)
-                                                    .props(color(Color.white), growX(), left(), textWrap(true));
-                                            text(failure.reason)
-                                                    .props(color(WebStyles.Colors.GHOST_FG), fontScale(0.9f), growX(), left(), textWrap(true));
-                                        }));
+                    when(hasFailures).props(growX()).thenDo(() -> {
+                        column().props(growX(), gap(unit(1.5f))).children(() -> {
+                            divider().props(color(WebStyles.Colors.SECTION_BORDER));
+                            text(Core.bundle.get("bulk-import.summary.errors-title"))
+                                    .props(color(Pal.remove), growX(), left());
+
+                            card().props(growX(), maxHeight(unit(60)), padding(unit(1.5f)), rounded(unit(2), WebStyles.Colors.SECONDARY_BG), border(1f, WebStyles.Colors.SECTION_BORDER)).children(() -> {
+                                scroll().props(growX(), maxHeight(unit(56)), scrollX(false)).children(() -> {
+                                    reactiveGrid(failureItems)
+                                            .columns(1)
+                                            .key(f -> f.path + "|" + f.reason + "|" + System.identityHashCode(f))
+                                            .props(growX(), paddingRight(unit(2)), gap(unit(1.5f)))
+                                            .items(failure -> column().props(growX(), gap(unit(0.5f)), left()).children(() -> {
+                                                text(failure.path)
+                                                        .props(color(Color.white), growX(), left(), textWrap(true));
+                                                text(failure.reason)
+                                                        .props(color(WebStyles.Colors.GHOST_FG), fontScale(0.9f), growX(), left(), textWrap(true));
+                                            }));
+                                });
+                            });
+
+                            when(hasTruncatedFailures).props(growX()).thenDo(() -> {
+                                text(truncatedText)
+                                        .props(color(WebStyles.Colors.GHOST_FG), fontScale(0.9f), growX(), left(), textWrap(true));
                             });
                         });
-
-                        text(truncatedText)
-                                .props(visible(hasTruncatedFailures), color(WebStyles.Colors.GHOST_FG), fontScale(0.9f), growX(), left(), textWrap(true));
                     });
                 });
             });
