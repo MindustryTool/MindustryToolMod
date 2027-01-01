@@ -18,6 +18,7 @@ import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustrytool.components.SettingCard;
 import mindustrytool.components.WebStyles;
+import mindustrytool.features.agentapi.AgentApiConfig;
 import mindustrytool.features.agentapi.AgentApiFeature;
 import mindustrytool.features.agentapi.ai.AgentRunner;
 import mindustrytool.features.agentapi.ai.AiChatMessage;
@@ -73,7 +74,14 @@ public class AgentChatView extends Component {
                     : value >= 75 ? Pal.accent
                             : WebStyles.Colors.GHOST_FG;
         });
-        Readable<Boolean> canSend = computed(() -> Boolean.TRUE.equals(loggedIn.get())
+        Readable<Boolean> isByok = feature.config.cloudProvider.signal()
+                .map(AgentApiConfig.PROVIDER_BYOK::equals);
+        Readable<Boolean> hasByokKey = feature.config.byokApiKey.signal()
+                .map(k -> k != null && !k.trim().isEmpty());
+        Readable<Boolean> hasAuth = computed(() -> Boolean.TRUE.equals(isByok.get())
+                ? Boolean.TRUE.equals(hasByokKey.get())
+                : Boolean.TRUE.equals(loggedIn.get()));
+        Readable<Boolean> canSend = computed(() -> Boolean.TRUE.equals(hasAuth.get())
                 && !Boolean.TRUE.equals(isRunning.get())
                 && !draft.get().trim().isEmpty());
         Readable<Boolean> hasSummary = runner.summary().map(s -> s != null && !s.isEmpty());
@@ -118,20 +126,36 @@ public class AgentChatView extends Component {
                 });
             });
 
-            when(loggedIn.map(ok -> !Boolean.TRUE.equals(ok))).props(growX()).thenDo(() -> {
-                SettingCard.card().children(() -> {
-                    text(Core.bundle.get("feature.agent-api.chat.login-required"))
-                            .props(color(WebStyles.Colors.DANGER), textWrap(true), growX(), left());
-                    button(Core.bundle.get("feature.agent-api.chat.button.login"), () -> {
-                        MindustryAuthProvider.getInstance().login().whenComplete((v, err) -> {
-                            if (Core.app != null) {
-                                Core.app.post(this::refreshAuth);
-                            }
+            when(computed(() -> !Boolean.TRUE.equals(isByok.get()) && !Boolean.TRUE.equals(loggedIn.get())))
+                    .props(growX()).thenDo(() -> {
+                        SettingCard.card().children(() -> {
+                            text(Core.bundle.get("feature.agent-api.chat.login-required"))
+                                    .props(color(WebStyles.Colors.DANGER), textWrap(true), growX(), left());
+                            button(Core.bundle.get("feature.agent-api.chat.button.login"), () -> {
+                                MindustryAuthProvider.getInstance().login().whenComplete((v, err) -> {
+                                    if (Core.app != null) {
+                                        Core.app.post(this::refreshAuth);
+                                    }
+                                });
+                            }).props(style(WebStyles.primaryText()), height(unit(10)), prefHeight(unit(10)),
+                                    paddingX(unit(2.5f)));
                         });
-                    }).props(style(WebStyles.primaryText()), height(unit(10)), prefHeight(unit(10)),
-                            paddingX(unit(2.5f)));
-                });
-            });
+                    });
+
+            when(computed(() -> Boolean.TRUE.equals(isByok.get()) && !Boolean.TRUE.equals(hasByokKey.get())))
+                    .props(growX()).thenDo(() -> {
+                        SettingCard.card().children(() -> {
+                            text(Core.bundle.get("feature.agent-api.chat.byok-key-required"))
+                                    .props(color(WebStyles.Colors.DANGER), textWrap(true), growX(), left());
+                            button(Core.bundle.get("feature.agent-api.chat.button.settings"), () -> {
+                                feature.config.settingsTab.set(AgentApiConfig.TAB_CLOUD);
+                                if (feature.getSettingDialog() != null) {
+                                    feature.getSettingDialog().get().show();
+                                }
+                            }).props(style(WebStyles.primaryText()), height(unit(10)), prefHeight(unit(10)),
+                                    paddingX(unit(2.5f)));
+                        });
+                    });
 
             chatScroll = scroll()
                     .props(grow(), scrollX(false))

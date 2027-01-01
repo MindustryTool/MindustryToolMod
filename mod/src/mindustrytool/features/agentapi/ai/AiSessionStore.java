@@ -19,7 +19,7 @@ public final class AiSessionStore {
 
     public static final int MAX_STORED_MESSAGES = 200;
     public static final int SUMMARIZE_THRESHOLD_CHARS = 200_000;
-    public static final int KEEP_RECENT_MESSAGES = 200;
+    public static final int KEEP_RECENT_MESSAGES = 40;
 
     private final File sessionFile;
     private final List<AiChatMessage> messages = new ArrayList<>();

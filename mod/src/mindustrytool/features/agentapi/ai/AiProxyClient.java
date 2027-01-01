@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import mindustrytool.Config;
+import mindustrytool.features.agentapi.AgentApiConfig;
 import mindustrytool.features.agentapi.server.AgentApiJson;
 import mindustrytool.services.HttpException;
 import mindustrytool.services.Request;
@@ -80,19 +81,29 @@ public final class AiProxyClient {
     }
 
     private final Transport transport;
+    private final @Nullable AgentApiConfig config;
     private final int maxRetries;
     private final long baseBackoffMs;
 
     public AiProxyClient() {
-        this(defaultTransport(), DEFAULT_MAX_RETRIES, DEFAULT_BASE_BACKOFF_MS);
+        this((AgentApiConfig) null);
+    }
+
+    public AiProxyClient(@Nullable AgentApiConfig config) {
+        this(defaultTransport(config), config, DEFAULT_MAX_RETRIES, DEFAULT_BASE_BACKOFF_MS);
     }
 
     public AiProxyClient(Transport transport) {
-        this(transport, 0, 0L);
+        this(transport, null, 0, 0L);
     }
 
     public AiProxyClient(Transport transport, int maxRetries, long baseBackoffMs) {
+        this(transport, null, maxRetries, baseBackoffMs);
+    }
+
+    public AiProxyClient(Transport transport, @Nullable AgentApiConfig config, int maxRetries, long baseBackoffMs) {
         this.transport = transport;
+        this.config = config;
         this.maxRetries = Math.max(0, maxRetries);
         this.baseBackoffMs = Math.max(0L, baseBackoffMs);
     }
@@ -111,6 +122,9 @@ public final class AiProxyClient {
             @Nullable RetryListener retryListener)
             throws ProxyException {
         ObjectNode payload = AgentApiJson.nodes().objectNode();
+        if (config != null && config.isByok()) {
+            payload.put("model", config.effectiveModel());
+        }
         payload.set("messages", messages);
         if (tools != null && tools.size() > 0) {
             payload.set("tools", tools);
@@ -256,17 +270,38 @@ public final class AiProxyClient {
         }
     }
 
-    private static Transport defaultTransport() {
-        String endpoint = Config.API_URL + "/ai/chat/completions";
-        Request api = Request.builder()
+    private static Transport defaultTransport(@Nullable AgentApiConfig config) {
+        Request proxyApi = Request.builder()
                 .baseUrl(Config.API_URL)
                 .timeout(Duration.ofSeconds(75))
                 .authProvider(MindustryAuthProvider.getInstance())
                 .noRetry()
                 .build();
+        Request directApi = Request.builder()
+                .timeout(Duration.ofSeconds(75))
+                .noRetry()
+                .build();
         return requestJson -> {
+            boolean byok = config != null && config.isByok();
+            String endpoint;
+            Request.RequestBuilder request;
+            if (byok) {
+                String apiKey = config.effectiveApiKey();
+                if (apiKey.isEmpty()) {
+                    throw new ProxyException(401, "Custom API key is empty. Set it in Settings -> Cloud tab.");
+                }
+                String base = config.effectiveBaseUrl();
+                endpoint = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+                request = directApi.post(endpoint)
+                        .header("Authorization", "Bearer " + apiKey)
+                        .header("HTTP-Referer", "https://mindustry-tool.com")
+                        .header("X-Title", "MindustryTool");
+            } else {
+                endpoint = Config.API_URL + "/ai/chat/completions";
+                request = proxyApi.post("/ai/chat/completions");
+            }
             try {
-                return api.post("/ai/chat/completions")
+                return request
                         .json(requestJson)
                         .timeout(Duration.ofSeconds(75))
                         .sendAsync()

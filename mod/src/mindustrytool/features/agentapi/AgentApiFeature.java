@@ -437,7 +437,7 @@ public class AgentApiFeature extends Feature {
     private void attachAgentRunner(AgentApiRouter activeRouter, AgentMainThreadDispatcher dispatcher) {
         AiSessionStore store = new AiSessionStore(agentDataDir());
         AgentInProcessClient client = new AgentInProcessClient(activeRouter, dispatcher, commandLog);
-        agentRunner = new AgentRunner(store, client, new AiProxyClient());
+        agentRunner = new AgentRunner(store, client, new AiProxyClient(config));
         chatDialog = null;
     }
 

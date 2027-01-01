@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import arc.Core;
+import arc.Settings;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.io.File;
 import java.util.ArrayList;
@@ -30,6 +32,7 @@ import mindustrytool.features.agentapi.services.AgentCommandLog;
 import mindustrytool.features.agentapi.services.AgentScriptEngine;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import solim.config.ConfigGroup;
 import solim.test.ArcTestEnv;
 
 class AgentHarnessTest extends ArcTestEnv {
@@ -501,6 +504,32 @@ class AgentHarnessTest extends ArcTestEnv {
         assertFalse(Boolean.TRUE.equals(runner.running().peek()));
         assertFalse(Boolean.TRUE.equals(runner.stopping().peek()));
         assertEquals("stopped", runner.status().peek());
+    }
+
+    @Test
+    void agentApiConfigDefaultsAndByokHelpersWork() {
+        Settings previous = Core.settings;
+        Core.settings = new Settings();
+        try {
+            ConfigGroup group = ConfigGroup.of("agent-api-test");
+            AgentApiConfig cfg = new AgentApiConfig(group);
+            assertEquals(AgentApiConfig.TAB_CLOUD, cfg.settingsTab.get());
+            assertEquals(AgentApiConfig.PROVIDER_PROXY, cfg.cloudProvider.get());
+            assertFalse(cfg.isByok());
+            assertEquals("nvidia/nemotron-3.5-super-vl:free", cfg.effectiveModel());
+            assertEquals("https://openrouter.ai/api/v1", cfg.effectiveBaseUrl());
+
+            cfg.cloudProvider.set(AgentApiConfig.PROVIDER_BYOK);
+            cfg.byokApiKey.set("  sk-or-test  ");
+            cfg.byokModel.set("  custom/model  ");
+            cfg.byokBaseUrl.set("https://example.com/v1///");
+            assertTrue(cfg.isByok());
+            assertEquals("sk-or-test", cfg.effectiveApiKey());
+            assertEquals("custom/model", cfg.effectiveModel());
+            assertEquals("https://example.com/v1", cfg.effectiveBaseUrl());
+        } finally {
+            Core.settings = previous;
+        }
     }
 
     private static byte[] fakePng(int width, int height) {
