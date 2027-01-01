@@ -61,6 +61,7 @@ public final class VirtualCursorOverlay {
     private float labelHeight;
     private boolean labelMeasured;
     private long lastNanoTime;
+    private long lastRenderedFrame = -1L;
     private @Nullable PendingArrival pendingArrival;
 
     public VirtualCursorOverlay(Boolp enabled) {
@@ -208,9 +209,18 @@ public final class VirtualCursorOverlay {
     }
 
     private void onUiDrawEnd() {
+        renderNow();
+    }
+
+    public void renderNow() {
         if (!enabled.get()) {
             return;
         }
+        long frameId = Core.graphics != null ? Core.graphics.getFrameId() : -1L;
+        if (frameId >= 0L && frameId == lastRenderedFrame) {
+            return;
+        }
+        lastRenderedFrame = frameId;
         float dt = computeDelta();
         advance(dt);
         if (alpha <= 0.005f || Core.scene == null) {

@@ -14,7 +14,9 @@ import arc.util.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import mindustry.game.EventType.Trigger;
@@ -50,6 +52,7 @@ public final class AgentOverlayRenderer {
     private int count;
     private long lastNanoWorld;
     private long lastNanoScreen;
+    private long lastScreenFrame = -1L;
 
     public AgentOverlayRenderer(Boolp enabled) {
         this.enabled = enabled;
@@ -74,13 +77,18 @@ public final class AgentOverlayRenderer {
         if (replace) {
             clearInternal(groupId, resolvedSpace);
         }
-        int added = 0;
+        List<Annotation> staged = new ArrayList<>(items.size());
         for (int i = 0; i < items.size(); i++) {
             ObjectNode item = AgentApiValidation.object(items.get(i), "items[" + i + "]");
-            Annotation slot = allocateSlot();
-            populate(slot, groupId, resolvedSpace, item, resolvedTtl);
-            added++;
+            Annotation draft = new Annotation();
+            populate(draft, groupId, resolvedSpace, item, resolvedTtl);
+            staged.add(draft);
         }
+        for (int i = 0; i < staged.size(); i++) {
+            Annotation slot = allocateSlot();
+            slot.copyFrom(staged.get(i));
+        }
+        int added = staged.size();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", groupId);
         result.put("space", resolvedSpace);
@@ -237,9 +245,18 @@ public final class AgentOverlayRenderer {
     }
 
     private void onUiDrawEnd() {
+        renderScreenNow();
+    }
+
+    public void renderScreenNow() {
         if (!enabled.get()) {
             return;
         }
+        long frameId = Core.graphics != null ? Core.graphics.getFrameId() : -1L;
+        if (frameId >= 0L && frameId == lastScreenFrame) {
+            return;
+        }
+        lastScreenFrame = frameId;
         if (count == 0 || Core.scene == null) {
             lastNanoScreen = 0L;
             return;
@@ -477,6 +494,30 @@ public final class AgentOverlayRenderer {
             color.set(Pal.accent);
             text = null;
             pointCount = 0;
+        }
+
+        void copyFrom(Annotation other) {
+            active = other.active;
+            id = other.id;
+            space = other.space;
+            kind = other.kind;
+            x = other.x;
+            y = other.y;
+            x2 = other.x2;
+            y2 = other.y2;
+            radius = other.radius;
+            stroke = other.stroke;
+            filled = other.filled;
+            ttl = other.ttl;
+            age = other.age;
+            persistent = other.persistent;
+            color.set(other.color);
+            text = other.text;
+            pointCount = other.pointCount;
+            if (pointCount > 0) {
+                System.arraycopy(other.px, 0, px, 0, pointCount);
+                System.arraycopy(other.py, 0, py, 0, pointCount);
+            }
         }
     }
 }
