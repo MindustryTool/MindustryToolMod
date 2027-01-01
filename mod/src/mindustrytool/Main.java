@@ -18,6 +18,8 @@ import mindustrytool.features.background.BackgroundFeature;
 import mindustrytool.features.camerazoom.CameraZoomFeature;
 import mindustrytool.features.callout.CalloutFeature;
 import mindustrytool.features.chat.ChatFeature;
+import mindustrytool.features.cleardebris.ClearDebrisFeature;
+import mindustrytool.features.cleareffects.ClearEffectsFeature;
 import mindustrytool.features.displaygroup.DisplayGroupFeature;
 import mindustrytool.features.emoji.EmojiFeature;
 import mindustrytool.features.freecamera.FreeCameraFeature;
@@ -134,6 +136,8 @@ public class Main extends Mod {
                 new EmojiFeature(),
                 new GriefAlertFeature(),
                 new QuickRotateFeature(),
+                new ClearDebrisFeature(),
+                new ClearEffectsFeature(),
                 new MapRulesFeature(),
                 new ArmyControlFeature(),
                 new AgentApiFeature());
