@@ -52,7 +52,7 @@ public abstract class Feature {
 	}
 
 	public void enable() {
-		if (getMetadata() != null && getMetadata().isDevelopment()) {
+		if (FeatureManager.isHidden(this) || (getMetadata() != null && getMetadata().isDevelopment())) {
 			return;
 		}
 

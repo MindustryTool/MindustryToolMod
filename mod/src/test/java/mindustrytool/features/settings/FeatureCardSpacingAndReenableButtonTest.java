@@ -35,6 +35,7 @@ import arc.struct.Seq;
 import arc.util.I18NBundle;
 import arc.util.Nullable;
 import java.lang.reflect.Field;
+import java.util.Collections;
 import mindustry.Vars;
 import mindustry.gen.Icon;
 import mindustry.gen.Tex;
@@ -60,10 +61,15 @@ class FeatureCardSpacingAndReenableButtonTest extends MindustryTestEnv {
 
     static class CardTestFeature extends Feature {
         CardTestFeature(String id, int order) {
+            this(id, order, false);
+        }
+
+        CardTestFeature(String id, int order, boolean ai) {
             super(FeatureMetadata.builder()
                     .id(id)
                     .icon(Icon.book)
                     .order(order)
+                    .ai(ai)
                     .build());
         }
 
@@ -304,6 +310,57 @@ class FeatureCardSpacingAndReenableButtonTest extends MindustryTestEnv {
 
         assertFalse(feature.isEnabled());
         assertNull(findButtonWithText(root, reenableLabel));
+    }
+
+    @Test
+    void noAiHidesAiCardsInFavoritesAndStandardAndStopsUpdatingAfterDispose() {
+        ModSettings.noAi.set(false);
+        ModSettings.favoriteFeatures.set(Collections.singleton("ai-fav"));
+        Feature aiFav = new CardTestFeature("ai-fav", 1, true);
+        Feature normal = new CardTestFeature("normal-feat", 2, false);
+        Feature aiStd = new CardTestFeature("ai-std", 3, true);
+        FeatureManager.register(aiFav, normal, aiStd);
+        FeatureManager.init();
+
+        int baselineObservers = ModSettings.noAi.signal().observerCount();
+        FeatureSettingsView view = new FeatureSettingsView();
+        try {
+            Element root = view.element();
+            flushEffects();
+
+            assertTrue(ModSettings.noAi.signal().observerCount() > baselineObservers);
+            assertNotNull(findFirstByName(root, "FeatureCard-ai-fav"));
+            assertNotNull(findFirstByName(root, "FeatureCard-normal-feat"));
+            assertNotNull(findFirstByName(root, "FeatureCard-ai-std"));
+
+            ModSettings.noAi.set(true);
+            flushEffects();
+
+            assertNull(findFirstByName(root, "FeatureCard-ai-fav"));
+            assertNotNull(findFirstByName(root, "FeatureCard-normal-feat"));
+            assertNull(findFirstByName(root, "FeatureCard-ai-std"));
+            assertTrue(ModSettings.favoriteFeatures.get().contains("ai-fav"));
+
+            ModSettings.noAi.set(false);
+            flushEffects();
+
+            assertNotNull(findFirstByName(root, "FeatureCard-ai-fav"));
+            assertNotNull(findFirstByName(root, "FeatureCard-ai-std"));
+
+            view.dispose();
+            assertEquals(baselineObservers, ModSettings.noAi.signal().observerCount());
+            ModSettings.noAi.set(true);
+            flushEffects();
+            ModSettings.noAi.set(false);
+            flushEffects();
+
+            assertNull(findFirstByName(root, "FeatureCard-ai-fav"));
+            assertNull(findFirstByName(root, "FeatureCard-normal-feat"));
+            assertNull(findFirstByName(root, "FeatureCard-ai-std"));
+        } finally {
+            ModSettings.noAi.set(false);
+            ModSettings.favoriteFeatures.set(Collections.emptySet());
+        }
     }
 
     private float readPad(Cell<?> cell, String fieldName) {

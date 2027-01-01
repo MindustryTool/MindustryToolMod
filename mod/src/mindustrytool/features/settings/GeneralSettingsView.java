@@ -21,6 +21,8 @@ import mindustrytool.features.FeatureKeybind;
 import mindustrytool.features.FeatureManager;
 import mindustrytool.services.crash.CrashTimestampParser;
     import solim.core.Component;
+import solim.reactive.Readable;
+import solim.reactive.Signal;
 
 public class GeneralSettingsView extends Component {
 
@@ -35,11 +37,23 @@ public class GeneralSettingsView extends Component {
     }
 
     private void keybindsCard() {
-        Seq<FeatureKeybind> allBinds = new Seq<>();
-        for (Feature f : FeatureManager.getFeatures()) {
-            allBinds.addAll(f.getKeybinds());
+        if (Vars.mobile) {
+            return;
         }
-        SettingKeybindCard.of(Core.bundle.get("setting.section.keybinds", "Keybinds"), allBinds);
+        Readable<Seq<FeatureKeybind>> visibleBinds = Signal.computed(() -> {
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            Seq<FeatureKeybind> allBinds = new Seq<>();
+            for (Feature f : FeatureManager.features().get()) {
+                if (FeatureManager.isHidden(f, noAi)) {
+                    continue;
+                }
+                allBinds.addAll(f.getKeybinds());
+            }
+            return allBinds;
+        });
+        Readable<Boolean> hasKeybinds = visibleBinds.map(binds -> binds != null && !binds.isEmpty());
+        String title = Core.bundle.get("setting.section.keybinds", "Keybinds");
+        when(hasKeybinds).props(growX()).thenDo(() -> dynamic(visibleBinds, binds -> SettingKeybindCard.of(title, binds)).props(growX()));
     }
 
     private Component headerCard() {
@@ -75,6 +89,19 @@ public class GeneralSettingsView extends Component {
                 });
                 spacer();
                 switchToggle(ModSettings.sharePresence.signal());
+            });
+
+            divider().props(color(WebStyles.Colors.SECTION_BORDER));
+
+            row().props(growX(), gap(unit(2)), center()).children(() -> {
+                column().props(growX(), gap(unit(1.5f)), left()).children(() -> {
+                    text(Core.bundle.get("setting.no-ai"))
+                            .props(color(Color.white), left());
+                    text(Core.bundle.get("setting.no-ai.description"))
+                            .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(true), growX());
+                });
+                spacer();
+                switchToggle(ModSettings.noAi.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));

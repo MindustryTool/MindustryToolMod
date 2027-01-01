@@ -12,6 +12,7 @@ import mindustry.core.GameState.State;
 import mindustry.game.EventType.StateChangeEvent;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
+import mindustrytool.features.FeatureManager;
 import mindustrytool.features.FeatureMetadata;
 import mindustrytool.features.FeatureStateChanged;
 import mindustrytool.features.agentapi.ai.AgentInProcessClient;
@@ -84,6 +85,7 @@ public class AgentApiFeature extends Feature {
                 .order(50)
                 .enabledByDefault(false)
                 .quickAccess(true)
+                .ai(true)
                 .build());
 
         this.config = new AgentApiConfig(configGroup());
@@ -93,15 +95,18 @@ public class AgentApiFeature extends Feature {
 
     @Override
     public void enable() {
-        if (getMetadata() != null && getMetadata().isDevelopment()) {
+        if (FeatureManager.isHidden(this) || (getMetadata() != null && getMetadata().isDevelopment())) {
             return;
         }
+
         if (isEnabled()) {
             return;
         }
+        
         if (!startServer()) {
             return;
         }
+        
         Core.settings.put(getSettingKey(), true);
         enabled().set(true);
         Events.fire(new FeatureStateChanged(this, true));
@@ -109,7 +114,7 @@ public class AgentApiFeature extends Feature {
 
     @Override
     public void onEnable() {
-        if (server != null) {
+        if (FeatureManager.isHidden(this) || server != null) {
             return;
         }
         if (!startServer()) {
@@ -159,6 +164,9 @@ public class AgentApiFeature extends Feature {
     }
 
     public void openChatDialog() {
+        if (FeatureManager.isHidden(this)) {
+            return;
+        }
         syncGamePaused();
         Prov<SolimDialog> dlg = getMainDialog();
         if (dlg != null) {

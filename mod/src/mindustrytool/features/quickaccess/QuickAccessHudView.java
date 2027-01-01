@@ -60,9 +60,10 @@ public class QuickAccessHudView extends Component {
             Seq<String> stored = feature.displayOrderConfig.signal().get();
             Set<String> hidden = feature.hiddenFeaturesConfig.signal().get();
             Set<String> shown = feature.shownFeaturesConfig.signal().get();
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
             Seq<String> normalized = QuickAccessFeature.normalizeDisplayOrder(
                     feature.quickAccessFeatures(), stored);
-            return computeVisibleItems(normalized, hidden, shown);
+            return computeVisibleItems(normalized, hidden, shown, noAi);
         });
 
         hud = hud(() -> {
@@ -133,9 +134,10 @@ public class QuickAccessHudView extends Component {
     private List<HudItem> computeVisibleItems(
             @Nullable Seq<String> order,
             @Nullable Set<String> hidden,
-            @Nullable Set<String> shown) {
+            @Nullable Set<String> shown,
+            boolean noAi) {
         List<HudItem> list = new ArrayList<>();
-        for (Feature f : feature.orderedFeatures(order)) {
+        for (Feature f : feature.orderedFeatures(order, noAi)) {
             FeatureMetadata meta = f.getMetadata();
             String id = meta.getId();
             boolean isHidden = hidden != null && hidden.contains(id);

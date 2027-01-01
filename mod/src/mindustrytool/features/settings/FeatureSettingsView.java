@@ -39,7 +39,9 @@ public final class FeatureSettingsView extends Component {
         Computed<Seq<Feature>> filteredFeatures = Signal.computed(() -> {
             String q = filter.get();
             String query = q != null ? q.trim().toLowerCase() : "";
-            return FeatureManager.features().get().select(f -> matchesFilter(f, query));
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            return FeatureManager.features().get()
+                    .select(f -> !FeatureManager.isHidden(f, noAi) && matchesFilter(f, query));
         });
 
         Computed<Seq<Feature>> favoritedFeatures = Signal.computed(() -> {

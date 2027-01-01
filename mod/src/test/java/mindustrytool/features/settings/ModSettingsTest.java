@@ -29,6 +29,7 @@ class ModSettingsTest extends SolimEnv {
     void clearSettings() {
         Core.settings.clear();
         ModSettings.betaParticipate.set(false);
+        ModSettings.noAi.set(false);
         ModSettings.featureOrder.set(new Seq<>());
         ModSettings.favoriteFeatures.set(Collections.emptySet());
     }
@@ -36,6 +37,7 @@ class ModSettingsTest extends SolimEnv {
     @AfterEach
     void resetSettings() {
         ModSettings.betaParticipate.set(false);
+        ModSettings.noAi.set(false);
         ModSettings.featureOrder.set(new Seq<>());
         ModSettings.favoriteFeatures.set(Collections.emptySet());
         Core.settings.clear();
@@ -77,6 +79,43 @@ class ModSettingsTest extends SolimEnv {
 
         ModSettings.betaParticipate.set(false);
         assertEquals(Boolean.FALSE, ModSettings.betaParticipate.signal().peek());
+    }
+
+    @Test
+    void noAi_defaultsFalse() {
+        assertEquals(Boolean.FALSE, ModSettings.noAi.get());
+    }
+
+    @Test
+    void noAi_persistsToCoreSettings() {
+        ModSettings.noAi.set(true);
+
+        assertTrue(Core.settings.getBool("mindustrytool.settings.no-ai"));
+        assertEquals(Boolean.TRUE, ModSettings.noAi.get());
+    }
+
+    @Test
+    void noAi_reloadsAcrossSessions() {
+        ModSettings.noAi.set(true);
+
+        ConfigValue<Boolean> reloaded =
+                ConfigGroup.of("mindustrytool.settings").boolValue("no-ai", false);
+
+        assertEquals(Boolean.TRUE, reloaded.get());
+    }
+
+    @Test
+    void noAi_keyNamespaced() {
+        assertEquals("mindustrytool.settings.no-ai", ModSettings.noAi.getKey());
+    }
+
+    @Test
+    void noAi_signalReflectsSet() {
+        ModSettings.noAi.set(true);
+        assertEquals(Boolean.TRUE, ModSettings.noAi.signal().peek());
+
+        ModSettings.noAi.set(false);
+        assertEquals(Boolean.FALSE, ModSettings.noAi.signal().peek());
     }
 
     @Test

@@ -46,6 +46,10 @@ public final class FeatureKeybindManager {
             return;
         }
         for (Feature feature : FeatureManager.getFeatures()) {
+            if (FeatureManager.isHidden(feature)) {
+                continue;
+            }
+            
             for (FeatureKeybind keybind : feature.getKeybinds()) {
                 if (shouldTrigger(feature, keybind, false, Core.input.keyRelease(keybind.getBind()))) {
                     Core.app.post(keybind.getAction());
@@ -65,7 +69,7 @@ public final class FeatureKeybindManager {
 
     public static boolean shouldTrigger(Feature feature, FeatureKeybind keybind, boolean hasField,
             boolean keyReleased) {
-        if (hasField || !keyReleased) {
+        if (hasField || !keyReleased || FeatureManager.isHidden(feature)) {
             return false;
         }
         return !keybind.isRequireEnabled() || feature.isEnabled();

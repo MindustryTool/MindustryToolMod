@@ -4,6 +4,8 @@ import arc.Core;
 import arc.struct.Seq;
 import arc.util.Nullable;
 import mindustrytool.features.settings.ModSettings;
+import solim.core.ReactiveObserver;
+import solim.core.ReactiveSource;
 import solim.reactive.Readable;
 import solim.reactive.Signal;
 
@@ -12,6 +14,45 @@ public class FeatureManager {
     private static final Seq<Feature> registered = new Seq<>();
     private static final Signal<Seq<Feature>> features = Signal.of(new Seq<>());
     private static final Signal<Boolean> hasDisabledFeaturesBackup = Signal.of(false);
+    private static final ReactiveObserver NO_AI_OBSERVER = new ReactiveObserver() {
+        @Override
+        public void addDependency(ReactiveSource observable) {
+        }
+
+        @Override
+        public void invalidate() {
+            if (isNoAi()) {
+                disableHiddenAiFeatures();
+            }
+        }
+    };
+
+    static {
+        ModSettings.noAi.signal().addObserver(NO_AI_OBSERVER);
+    }
+
+    public static boolean isNoAi() {
+        return Boolean.TRUE.equals(ModSettings.noAi.signal().peek());
+    }
+
+    public static boolean isHidden(@Nullable Feature feature) {
+        return isHidden(feature, isNoAi());
+    }
+
+    public static boolean isHidden(@Nullable Feature feature, boolean noAi) {
+        return feature != null && noAi && feature.getMetadata().isAi();
+    }
+
+    public static void disableHiddenAiFeatures() {
+        if (!isNoAi()) {
+            return;
+        }
+        for (Feature feature : registered) {
+            if (isHidden(feature, true) && feature.isEnabled()) {
+                feature.disable();
+            }
+        }
+    }
 
     public static Readable<Boolean> hasDisabledFeaturesBackup() {
         return hasDisabledFeaturesBackup;
@@ -38,6 +79,9 @@ public class FeatureManager {
         Seq<String> enableds = readSavedEnabledFeatures();
 
         for (Feature feature : features.get()) {
+            if (isHidden(feature)) {
+                continue;
+            }
             if (enableds.contains(feature.getMetadata().getId())) {
                 feature.enable();
             }
@@ -109,7 +153,16 @@ public class FeatureManager {
         FeatureKeybindManager.init();
 
         for (Feature feature : features.get()) {
-            if (!feature.getMetadata().isDevelopment() && feature.isEnabled()) {
+            if (feature.getMetadata().isDevelopment()) {
+                continue;
+            }
+            if (isHidden(feature)) {
+                if (feature.isEnabled()) {
+                    feature.disable();
+                }
+                continue;
+            }
+            if (feature.isEnabled()) {
                 feature.onEnable();
             }
         }
@@ -209,19 +262,23 @@ public class FeatureManager {
     }
 
     public static boolean canMoveLeft(Feature feature) {
-        if (feature == null || feature.getMetadata().isDevelopment()) {
-            return false;
-        }
-        Seq<String> order = ModSettings.featureOrder.get();
-        if (order == null || order.isEmpty()) {
-            return false;
-        }
-        int index = order.indexOf(feature.getMetadata().getId());
-        return index > 0;
+        return canMove(feature, -1, isNoAi());
     }
 
     public static boolean canMoveRight(Feature feature) {
-        if (feature == null || feature.getMetadata().isDevelopment()) {
+        return canMove(feature, 1, isNoAi());
+    }
+
+    public static Readable<Boolean> canMoveLeftSignal(Feature feature) {
+        return canMoveSignal(feature, -1);
+    }
+
+    public static Readable<Boolean> canMoveRightSignal(Feature feature) {
+        return canMoveSignal(feature, 1);
+    }
+
+    private static boolean canMove(@Nullable Feature feature, int delta, boolean noAi) {
+        if (feature == null || feature.getMetadata().isDevelopment() || isHidden(feature, noAi)) {
             return false;
         }
         Seq<String> order = ModSettings.featureOrder.get();
@@ -229,33 +286,36 @@ public class FeatureManager {
             return false;
         }
         int index = order.indexOf(feature.getMetadata().getId());
-        return index >= 0 && index < order.size - 1;
+        return index >= 0 && findAdjacentVisibleIndex(order, index, delta, noAi) >= 0;
     }
 
-    public static Readable<Boolean> canMoveLeftSignal(Feature feature) {
+    private static Readable<Boolean> canMoveSignal(@Nullable Feature feature, int delta) {
         if (feature == null || feature.getMetadata().isDevelopment()) {
             return Readable.of(false);
         }
-        return ModSettings.featureOrder.signal().map(order -> {
+        return Signal.computed(() -> {
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            if (isHidden(feature, noAi)) {
+                return false;
+            }
+            Seq<String> order = ModSettings.featureOrder.signal().get();
             if (order == null || order.isEmpty()) {
                 return false;
             }
             int index = order.indexOf(feature.getMetadata().getId());
-            return index > 0;
+            return index >= 0 && findAdjacentVisibleIndex(order, index, delta, noAi) >= 0;
         });
     }
 
-    public static Readable<Boolean> canMoveRightSignal(Feature feature) {
-        if (feature == null || feature.getMetadata().isDevelopment()) {
-            return Readable.of(false);
-        }
-        return ModSettings.featureOrder.signal().map(order -> {
-            if (order == null || order.isEmpty()) {
-                return false;
+    private static int findAdjacentVisibleIndex(Seq<String> order, int fromIndex, int delta, boolean noAi) {
+        for (int i = fromIndex + delta; i >= 0 && i < order.size; i += delta) {
+            String candidateId = order.get(i);
+            Feature candidate = registered.find(f -> f.getMetadata().getId().equals(candidateId));
+            if (candidate != null && !candidate.getMetadata().isDevelopment() && !isHidden(candidate, noAi)) {
+                return i;
             }
-            int index = order.indexOf(feature.getMetadata().getId());
-            return index >= 0 && index < order.size - 1;
-        });
+        }
+        return -1;
     }
 
     public static boolean moveLeft(Feature feature) {
@@ -275,8 +335,9 @@ public class FeatureManager {
     }
 
     private static boolean swapAdjacent(String featureId, int delta) {
+        boolean noAi = isNoAi();
         Feature feat = registered.find(f -> f.getMetadata().getId().equals(featureId));
-        if (feat == null || feat.getMetadata().isDevelopment()) {
+        if (feat == null || feat.getMetadata().isDevelopment() || isHidden(feat, noAi)) {
             return false;
         }
 
@@ -288,8 +349,8 @@ public class FeatureManager {
         if (index < 0) {
             return false;
         }
-        int targetIndex = index + delta;
-        if (targetIndex < 0 || targetIndex >= current.size) {
+        int targetIndex = findAdjacentVisibleIndex(current, index, delta, noAi);
+        if (targetIndex < 0) {
             return false;
         }
 

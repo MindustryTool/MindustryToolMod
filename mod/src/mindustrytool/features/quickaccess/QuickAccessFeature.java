@@ -15,6 +15,7 @@ import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureManager;
 import mindustrytool.features.FeatureMetadata;
+import mindustrytool.features.settings.ModSettings;
 import mindustrytool.ui.dock.DockPositionConfig;
 import mindustrytool.ui.dock.MindustryDockRegistry;
 import solim.config.ConfigGroup;
@@ -210,7 +211,7 @@ public class QuickAccessFeature extends Feature {
 
     public void showAllFeatures() {
         Set<String> shown = new HashSet<>();
-        for (Feature f : quickAccessFeatures()) {
+        for (Feature f : visibleQuickAccessFeatures()) {
             shown.add(f.getMetadata().getId());
         }
         shownFeaturesConfig.set(shown);
@@ -219,7 +220,7 @@ public class QuickAccessFeature extends Feature {
 
     public void hideAllFeatures() {
         Set<String> hidden = new HashSet<>();
-        for (Feature f : quickAccessFeatures()) {
+        for (Feature f : visibleQuickAccessFeatures()) {
             if (isFeatureVisible(f.getMetadata().getId())) {
                 hidden.add(f.getMetadata().getId());
             }
@@ -238,12 +239,24 @@ public class QuickAccessFeature extends Feature {
                 f -> f != this && !f.getMetadata().isDevelopment());
     }
 
+    public Seq<Feature> visibleQuickAccessFeatures() {
+        return visibleQuickAccessFeatures(FeatureManager.isNoAi());
+    }
+
+    public Seq<Feature> visibleQuickAccessFeatures(boolean noAi) {
+        return quickAccessFeatures().select(f -> !FeatureManager.isHidden(f, noAi));
+    }
+
     public List<Feature> orderedFeatures(@Nullable Seq<String> order) {
+        return orderedFeatures(order, FeatureManager.isNoAi());
+    }
+
+    public List<Feature> orderedFeatures(@Nullable Seq<String> order, boolean noAi) {
         List<Feature> result = new ArrayList<>();
         if (order == null) {
             return result;
         }
-        Seq<Feature> candidates = quickAccessFeatures();
+        Seq<Feature> candidates = visibleQuickAccessFeatures(noAi);
         for (String id : order) {
             Feature found = candidates.find(f -> f.getMetadata().getId().equals(id));
             if (found != null && !result.contains(found)) {
@@ -267,8 +280,11 @@ public class QuickAccessFeature extends Feature {
     }
 
     public Readable<List<Feature>> orderedFeaturesSignal() {
-        return displayOrderConfig.signal().map(stored -> orderedFeatures(
-                normalizeDisplayOrder(quickAccessFeatures(), stored)));
+        return Signal.computed(() -> {
+            Seq<String> stored = displayOrderConfig.signal().get();
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            return orderedFeatures(normalizeDisplayOrder(quickAccessFeatures(), stored), noAi);
+        });
     }
 
     public static Seq<String> normalizeDisplayOrder(Seq<Feature> candidates, @Nullable Seq<String> stored) {
@@ -317,10 +333,15 @@ public class QuickAccessFeature extends Feature {
         if (id == null) {
             return false;
         }
+        boolean noAi = FeatureManager.isNoAi();
+        Seq<Feature> candidates = quickAccessFeatures();
         Seq<String> current = getDisplayOrder();
         int index = current.indexOf(id);
-        int target = index + delta;
-        if (index < 0 || target < 0 || target >= current.size) {
+        if (index < 0 || !isVisibleCandidate(candidates, id, noAi)) {
+            return false;
+        }
+        int target = findAdjacentVisibleIndex(candidates, current, index, delta, noAi);
+        if (target < 0) {
             return false;
         }
         Seq<String> updated = new Seq<>(current);
@@ -330,35 +351,63 @@ public class QuickAccessFeature extends Feature {
     }
 
     public boolean canMoveUp(@Nullable String id) {
-        Seq<String> order = getDisplayOrder();
-        return id != null && order.indexOf(id) > 0;
+        return canMove(id, -1, FeatureManager.isNoAi());
     }
 
     public boolean canMoveDown(@Nullable String id) {
-        Seq<String> order = getDisplayOrder();
+        return canMove(id, 1, FeatureManager.isNoAi());
+    }
+
+    private boolean canMove(@Nullable String id, int delta, boolean noAi) {
         if (id == null) {
             return false;
         }
+        Seq<Feature> candidates = quickAccessFeatures();
+        if (!isVisibleCandidate(candidates, id, noAi)) {
+            return false;
+        }
+        Seq<String> order = getDisplayOrder();
         int index = order.indexOf(id);
-        return index >= 0 && index < order.size - 1;
+        return index >= 0 && findAdjacentVisibleIndex(candidates, order, index, delta, noAi) >= 0;
     }
 
     public Readable<Boolean> canMoveUpSignal(String id) {
-        return displayOrderConfig.signal().map(order -> {
-            Seq<String> normalized = normalizeDisplayOrder(quickAccessFeatures(), order);
-            return id != null && normalized.indexOf(id) > 0;
-        });
+        return canMoveSignal(id, -1);
     }
 
     public Readable<Boolean> canMoveDownSignal(String id) {
-        return displayOrderConfig.signal().map(order -> {
-            Seq<String> normalized = normalizeDisplayOrder(quickAccessFeatures(), order);
+        return canMoveSignal(id, 1);
+    }
+
+    private Readable<Boolean> canMoveSignal(@Nullable String id, int delta) {
+        return Signal.computed(() -> {
             if (id == null) {
                 return false;
             }
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            Seq<Feature> candidates = quickAccessFeatures();
+            if (!isVisibleCandidate(candidates, id, noAi)) {
+                return false;
+            }
+            Seq<String> normalized = normalizeDisplayOrder(candidates, displayOrderConfig.signal().get());
             int index = normalized.indexOf(id);
-            return index >= 0 && index < normalized.size - 1;
+            return index >= 0 && findAdjacentVisibleIndex(candidates, normalized, index, delta, noAi) >= 0;
         });
+    }
+
+    private static boolean isVisibleCandidate(Seq<Feature> candidates, String id, boolean noAi) {
+        Feature found = candidates.find(f -> f.getMetadata().getId().equals(id));
+        return found != null && !FeatureManager.isHidden(found, noAi);
+    }
+
+    private static int findAdjacentVisibleIndex(Seq<Feature> candidates, Seq<String> order, int fromIndex, int delta,
+            boolean noAi) {
+        for (int i = fromIndex + delta; i >= 0 && i < order.size; i += delta) {
+            if (isVisibleCandidate(candidates, order.get(i), noAi)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public void resetPosition() {
