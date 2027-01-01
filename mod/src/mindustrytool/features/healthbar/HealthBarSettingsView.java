@@ -116,7 +116,7 @@ public class HealthBarSettingsView extends Component {
         return row().props(growX(), gap(unit(2)), center()).children(() -> {
             text(label).props(color(Color.white), growX(), left());
             spacer();
-            checkbox("", signal);
+            switchToggle(signal);
         });
     }
 

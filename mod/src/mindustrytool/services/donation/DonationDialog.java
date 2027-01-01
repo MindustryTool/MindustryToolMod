@@ -39,7 +39,7 @@ public class DonationDialog extends SolimDialog {
                 text(Core.bundle.get("donation.dialog.description"))
                         .props(growX(), textWrap(), center());
 
-                checkbox(Core.bundle.get("donation.dialog.dont-show-again"), dontShowAgain)
+                switchToggle(Core.bundle.get("donation.dialog.dont-show-again"), dontShowAgain)
                         .props(growX(), left());
             });
         });

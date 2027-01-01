@@ -8,7 +8,6 @@ import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
 import mindustrytool.components.SettingCard;
 import mindustrytool.components.SettingScaffold;
-import mindustrytool.components.SettingSwitch;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.agentapi.AgentApiConfig;
 import mindustrytool.features.agentapi.AgentApiFeature;
@@ -273,10 +272,10 @@ public class AgentApiSettingsView extends Component {
         });
 
         return SettingCard.section(Icon.lock, Core.bundle.get("feature.agent-api.settings.token"), () -> {
-            SettingSwitch.of(
+            switchToggle(
                     Core.bundle.get("feature.agent-api.button.require-auth"),
                     requireAuth,
-                    feature::toggleSkipAuth);
+                    feature::toggleSkipAuth).props(growX());
 
             text(displayedToken)
                     .props(color(WebStyles.Colors.SECONDARY_FG), fontScale(0.85f), textWrap(true), growX(), left());
@@ -312,10 +311,10 @@ public class AgentApiSettingsView extends Component {
         Readable<Boolean> jsEnabled = feature.config.jsEnabled.signal().map(Boolean.TRUE::equals);
 
         return SettingCard.section(Icon.terminal, Core.bundle.get("feature.agent-api.settings.script"), () -> {
-            SettingSwitch.of(
+            switchToggle(
                     Core.bundle.get("feature.agent-api.settings.js-route"),
                     jsEnabled,
-                    feature::toggleJsEnabled);
+                    feature::toggleJsEnabled).props(growX());
 
             text(Core.bundle.get("feature.agent-api.warning.js-enabled"))
                     .props(color(jsEnabled.map(v -> Boolean.TRUE.equals(v)

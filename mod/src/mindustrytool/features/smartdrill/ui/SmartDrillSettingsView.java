@@ -45,7 +45,7 @@ public class SmartDrillSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(), growX());
                 });
                 spacer();
-                checkbox("", feature.autoDisableConfig.signal());
+                switchToggle(feature.autoDisableConfig.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));

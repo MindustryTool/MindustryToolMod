@@ -342,6 +342,22 @@ public final class UI {
         return Switch.of(signal);
     }
 
+    public static Switch switchToggle(String label, Signal<Boolean> signal) {
+        return Switch.of(label, signal);
+    }
+
+    public static Switch switchToggle(String label, boolean initial, Cons<Boolean> onChanged) {
+        return Switch.of(label, initial, onChanged);
+    }
+
+    public static Switch switchToggle(Readable<Boolean> checked, Runnable onToggle) {
+        return Switch.of(checked, onToggle);
+    }
+
+    public static Switch switchToggle(String label, Readable<Boolean> checked, Runnable onToggle) {
+        return Switch.of(label, checked, onToggle);
+    }
+
     public static <T> SolimSelect<T> select(Signal<T> signal, List<T> options) {
         return SolimSelect.of(signal, options);
     }

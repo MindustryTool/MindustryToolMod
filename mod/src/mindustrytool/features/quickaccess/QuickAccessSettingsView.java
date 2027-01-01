@@ -65,10 +65,10 @@ public class QuickAccessSettingsView extends Component {
                             1, 9, 1,
                             feature.colsConfig.signal().map(v -> String.valueOf(v)));
 
-                    checkbox(Core.bundle.get("feature.common.settings.hide-drag-handle"),
+                    switchToggle(Core.bundle.get("feature.common.settings.hide-drag-handle"),
                             feature.hideDragHandleConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.quick-access.settings.collapsible"),
+                    switchToggle(Core.bundle.get("feature.quick-access.settings.collapsible"),
                             feature.collapsibleConfig.signal()).props(growX());
                 });
     }
@@ -133,7 +133,7 @@ public class QuickAccessSettingsView extends Component {
             Readable<Boolean> canMoveDown = feature.canMoveDownSignal(id);
 
             return row().props(growX(), gap(unit(2))).children(() -> {
-                checkbox(f.getName(), feature.isFeatureVisible(id),
+                switchToggle(f.getName(), feature.isFeatureVisible(id),
                         visible -> feature.setFeatureVisible(id, visible))
                         .props(growX());
 

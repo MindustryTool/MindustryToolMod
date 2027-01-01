@@ -62,7 +62,7 @@ public class JoystickSettingsView extends Component {
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.joystick.settings.show-handle", "Show Reposition Handle"),
+                    switchToggle(Core.bundle.get("feature.joystick.settings.show-handle", "Show Reposition Handle"),
                             feature.showHandleConfig.signal()).props(growX());
                 });
     }
@@ -70,7 +70,7 @@ public class JoystickSettingsView extends Component {
     private Component cameraCard(FreeCameraFeature freeCam) {
         return SettingCard.section(Icon.eye, Core.bundle.get("feature.joystick.settings.camera", "Camera Controls"),
                 () -> {
-                    checkbox(Core.bundle.get("feature.free-camera.name", "Free Camera"),
+                    switchToggle(Core.bundle.get("feature.free-camera.name", "Free Camera"),
                             freeCam.enabled()).props(growX());
                 });
     }

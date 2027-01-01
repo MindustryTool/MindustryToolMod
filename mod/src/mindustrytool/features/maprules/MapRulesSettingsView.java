@@ -38,12 +38,12 @@ public class MapRulesSettingsView extends Component {
 
     private Component optionsCard() {
         return SettingCard.section(Icon.settings, Core.bundle.get("feature.map-rules.settings.title"), () -> {
-            checkbox(Core.bundle.get("feature.map-rules.settings.show-permission"),
+            switchToggle(Core.bundle.get("feature.map-rules.settings.show-permission"),
                     feature.showPermissionConfig.signal()).props(growX());
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-            checkbox(Core.bundle.get("feature.map-rules.settings.show-descriptions"),
+            switchToggle(Core.bundle.get("feature.map-rules.settings.show-descriptions"),
                     feature.showDescriptionsConfig.signal()).props(growX());
         });
     }

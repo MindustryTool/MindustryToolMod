@@ -213,7 +213,7 @@ class TwoWayBindingDisposalTest extends OwnershipEnv {
 
         on.set(true);
         SignalDispatcher.flush();
-        assertEquals("ON", switchWidget.button().getText().toString(), "Signal to widget must flow while bound");
+        assertTrue(switchWidget.isChecked(), "Signal to widget must flow while bound");
 
         switchWidget.button().fire(new ChangeListener.ChangeEvent());
         assertFalse(on.peek(), "Widget toggle must reach the signal while bound");
@@ -222,9 +222,9 @@ class TwoWayBindingDisposalTest extends OwnershipEnv {
         switchWidget.dispose();
         assertTrue(switchWidget.isDisposed());
 
-        on.set(false);
+        on.set(true);
         SignalDispatcher.flush();
-        assertEquals("ON", switchWidget.button().getText().toString(), "Signal to widget must stop");
+        assertFalse(switchWidget.isChecked(), "Signal to widget must stop");
 
         on.set(false);
         switchWidget.button().fire(new ChangeListener.ChangeEvent());

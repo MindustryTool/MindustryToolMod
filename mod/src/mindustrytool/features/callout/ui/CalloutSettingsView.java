@@ -50,7 +50,7 @@ public class CalloutSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(true), growX());
                 });
                 spacer();
-                checkbox("", feature.teamChatConfig.signal());
+                switchToggle(feature.teamChatConfig.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -63,7 +63,7 @@ public class CalloutSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(true), growX());
                 });
                 spacer();
-                checkbox("", feature.closeOnSendConfig.signal());
+                switchToggle(feature.closeOnSendConfig.signal());
             });
         });
     }

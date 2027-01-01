@@ -49,7 +49,7 @@ public class ToggleRenderingSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(), growX());
                 });
                 spacer();
-                checkbox("", feature.drawUnitsAlliesConfig.signal());
+                switchToggle(feature.drawUnitsAlliesConfig.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -62,7 +62,7 @@ public class ToggleRenderingSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(), growX());
                 });
                 spacer();
-                checkbox("", feature.drawUnitsEnemiesConfig.signal());
+                switchToggle(feature.drawUnitsEnemiesConfig.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -75,7 +75,7 @@ public class ToggleRenderingSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(), growX());
                 });
                 spacer();
-                checkbox("", feature.drawBlocksConfig.signal());
+                switchToggle(feature.drawBlocksConfig.signal());
             });
         });
     }

@@ -4,7 +4,6 @@ import static solim.UI.*;
 import static solim.UI.badge;
 import static solim.UI.button;
 import static solim.UI.card;
-import static solim.UI.checkbox;
 import static solim.UI.column;
 import static solim.UI.divider;
 import static solim.UI.dvh;
@@ -612,9 +611,9 @@ public class MapRulesView extends Component {
             if (editable) {
                 boolean isVisualOnly = !editableGameplay() && visualEditable(def.fieldName);
                 if (isVisualOnly) {
-                    checkbox(label, current, value -> feature.mutator.setVisualBool(def, value)).props(growX());
+                    switchToggle(label, current, value -> feature.mutator.setVisualBool(def, value)).props(growX());
                 } else {
-                    checkbox(label, current, value -> {
+                    switchToggle(label, current, value -> {
                         feature.mutator.setBool(def, value);
                         refresh();
                     }).props(growX());

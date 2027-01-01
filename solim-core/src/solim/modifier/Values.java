@@ -1202,11 +1202,7 @@ public final class Values {
                 new TwoWayBinding<>(
                         signal,
                         sw::isChecked,
-                        val -> {
-                            boolean state = Boolean.TRUE.equals(val);
-                            sw.button().setText(state ? "ON" : "OFF");
-                            sw.button().setChecked(state);
-                        },
+                        val -> sw.setChecked(Boolean.TRUE.equals(val)),
                         onChange -> {
                             sw.button().changed(onChange::run);
                             return DisposableAction.empty();
@@ -1803,6 +1799,8 @@ public final class Values {
                 ((Text) host).setWrap(wrap);
             } else if (host instanceof Checkbox) {
                 ((Checkbox) host).setWrap(wrap);
+            } else if (host instanceof Switch) {
+                ((Switch) host).setWrap(wrap);
             } else {
                 throw new IllegalArgumentException("Host " + host.getClass().getName() + " cannot accept wrap prop");
             }

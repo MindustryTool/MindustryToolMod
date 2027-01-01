@@ -96,10 +96,10 @@ public class RangeDisplaySettingsView extends Component {
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.hover-only"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.hover-only"),
                             feature.hoverOnlyConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.dashed"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.dashed"),
                             feature.dashedConfig.signal()).props(growX());
                 });
     }
@@ -107,7 +107,7 @@ public class RangeDisplaySettingsView extends Component {
     private Component proximityAndFiltersCard() {
         return SettingCard.section(Icon.filter,
                 Core.bundle.get("feature.range-display.settings.section.filters", "Filters"), () -> {
-                    checkbox(Core.bundle.get("feature.range-display.settings.proximity-filter"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.proximity-filter"),
                             feature.proximityFilterConfig.signal()).props(growX());
 
                     SettingSlider.of(
@@ -121,13 +121,13 @@ public class RangeDisplaySettingsView extends Component {
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.filter-target-air"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.filter-target-air"),
                             feature.filterTargetAirConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.filter-target-ground"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.filter-target-ground"),
                             feature.filterTargetGroundConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.only-with-ammo"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.only-with-ammo"),
                             feature.onlyWithAmmoConfig.signal()).props(growX());
                 });
     }
@@ -135,50 +135,50 @@ public class RangeDisplaySettingsView extends Component {
     private Component rangeTypesCard() {
         return SettingCard.section(Icon.layers,
                 Core.bundle.get("feature.range-display.settings.section.types", "Range Types"), () -> {
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-player-unit"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-player-unit"),
                             feature.drawUnitRangePlayerConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-ally-turrets"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-ally-turrets"),
                             feature.drawTurretRangeAllyConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-enemy-turrets"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-enemy-turrets"),
                             feature.drawTurretRangeEnemyConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-ally-units"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-ally-units"),
                             feature.drawUnitRangeAllyConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-enemy-units"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-enemy-units"),
                             feature.drawUnitRangeEnemyConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-ally-blocks"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-ally-blocks"),
                             feature.drawBlockRangeAllyConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-enemy-blocks"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-enemy-blocks"),
                             feature.drawBlockRangeEnemyConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-spawners"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-spawners"),
                             feature.drawSpawnerRangeConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-overdrive-range"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-overdrive-range"),
                             feature.drawOverdriveRangeConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-mender-range"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-mender-range"),
                             feature.drawMenderRangeConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.draw-point-defense-range"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.draw-point-defense-range"),
                             feature.drawPointDefenseRangeConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.range-display.settings.use-team-color-for-special"),
+                    switchToggle(Core.bundle.get("feature.range-display.settings.use-team-color-for-special"),
                             feature.useTeamColorForSpecialConfig.signal()).props(growX());
                 });
     }

@@ -84,7 +84,7 @@ public class DisplayGroupSettingsView extends Component {
             Readable<Boolean> canMoveDown = feature.canMoveDownSignal(id);
 
             return row().props(growX(), gap(unit(2))).children(() -> {
-                checkbox(f.getName(), feature.isFeatureVisible(id),
+                switchToggle(f.getName(), feature.isFeatureVisible(id),
                         visible -> feature.setFeatureVisible(id, visible))
                                 .props(growX());
 

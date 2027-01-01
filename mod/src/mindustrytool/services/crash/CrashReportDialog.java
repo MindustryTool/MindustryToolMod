@@ -32,7 +32,7 @@ public class CrashReportDialog extends SolimDialog {
                 text(Core.bundle.get("crash-report.content"))
                         .props(textWrap());
 
-                checkbox(Core.bundle.get("crash-report.send"), sendSignal);
+                switchToggle(Core.bundle.get("crash-report.send"), sendSignal);
 
                 if (!path.isEmpty()) {
                     text(path)

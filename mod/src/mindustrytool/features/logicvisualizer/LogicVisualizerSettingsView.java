@@ -57,7 +57,7 @@ public class LogicVisualizerSettingsView extends Component {
                 text(description).props(color(WebStyles.Colors.GHOST_FG), textWrap(true), left());
             });
             spacer();
-            checkbox("", signal);
+            switchToggle(signal);
         });
     }
 

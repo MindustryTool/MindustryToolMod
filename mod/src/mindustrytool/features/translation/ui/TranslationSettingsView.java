@@ -214,12 +214,12 @@ public class TranslationSettingsView extends Component {
 
                     divider();
 
-                    checkbox(
+                    switchToggle(
                             Core.bundle.get("feature.translation.pref.show-original",
                                     "Show original message alongside translation"),
                             feature.showOriginalConfig.signal()).props(textWrap(true), growX());
 
-                    checkbox(
+                    switchToggle(
                             Core.bundle.get("feature.translation.appearance.show-pill",
                                     "Show quick translation pill above chat field"),
                             feature.showPillConfig.signal()).props(textWrap(true), growX());
@@ -229,7 +229,7 @@ public class TranslationSettingsView extends Component {
     private Component outgoingCard() {
         return SettingCard.section(Icon.upload,
                 Core.bundle.get("feature.translation.outgoing.title", "Outgoing Chat"), () -> {
-                    checkbox(
+                    switchToggle(
                             Core.bundle.get("feature.translation.outgoing.enable",
                                     "Translate outgoing chat messages automatically"),
                             feature.outgoingEnabledConfig.signal()).props(textWrap(true), growX());

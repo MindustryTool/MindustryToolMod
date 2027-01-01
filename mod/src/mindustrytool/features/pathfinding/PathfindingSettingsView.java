@@ -47,17 +47,17 @@ public class PathfindingSettingsView extends Component {
     private Component layersCard() {
         return SettingCard.section(Icon.layers,
                 Core.bundle.get("feature.pathfinding.settings.layers", "Display Layers"), () -> {
-                    checkbox(Core.bundle.get("feature.pathfinding.settings.draw-unit-path", "Draw Unit Paths"),
+                    switchToggle(Core.bundle.get("feature.pathfinding.settings.draw-unit-path", "Draw Unit Paths"),
                             feature.drawUnitPathConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.pathfinding.settings.draw-spawn-path", "Draw Spawn Point Paths"),
+                    switchToggle(Core.bundle.get("feature.pathfinding.settings.draw-spawn-path", "Draw Spawn Point Paths"),
                             feature.drawSpawnPathConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.pathfinding.settings.draw-allies", "Draw Ally Unit Paths"),
+                    switchToggle(Core.bundle.get("feature.pathfinding.settings.draw-allies", "Draw Ally Unit Paths"),
                             feature.drawAlliesConfig.signal()).props(growX());
                 });
     }

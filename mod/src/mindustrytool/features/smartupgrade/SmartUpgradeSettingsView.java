@@ -51,7 +51,7 @@ public class SmartUpgradeSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(), growX());
                 });
                 spacer();
-                checkbox("", feature.onlySameTypeConfig.signal());
+                switchToggle(feature.onlySameTypeConfig.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -64,7 +64,7 @@ public class SmartUpgradeSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(), growX());
                 });
                 spacer();
-                checkbox("", feature.traverseBridgesConfig.signal());
+                switchToggle(feature.traverseBridgesConfig.signal());
             });
         });
     }
