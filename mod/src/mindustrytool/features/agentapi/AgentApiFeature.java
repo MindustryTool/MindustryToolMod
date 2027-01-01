@@ -23,15 +23,21 @@ import mindustrytool.features.agentapi.routes.BatchRoutes;
 import mindustrytool.features.agentapi.routes.BuildRoutes;
 import mindustrytool.features.agentapi.routes.ChatRoutes;
 import mindustrytool.features.agentapi.routes.ContentRoutes;
+import mindustrytool.features.agentapi.routes.DiagnosticRoutes;
+import mindustrytool.features.agentapi.routes.EditorRoutes;
 import mindustrytool.features.agentapi.routes.EntityRoutes;
+import mindustrytool.features.agentapi.routes.EventRoutes;
 import mindustrytool.features.agentapi.routes.GameRoutes;
 import mindustrytool.features.agentapi.routes.LogRoutes;
 import mindustrytool.features.agentapi.routes.MetaRoutes;
+import mindustrytool.features.agentapi.routes.OverlayRoutes;
+import mindustrytool.features.agentapi.routes.SchematicRoutes;
 import mindustrytool.features.agentapi.routes.ScreenshotRoutes;
 import mindustrytool.features.agentapi.routes.ScriptRoutes;
 import mindustrytool.features.agentapi.routes.SourceRoutes;
 import mindustrytool.features.agentapi.routes.StateRoutes;
 import mindustrytool.features.agentapi.routes.TimeRoutes;
+import mindustrytool.features.agentapi.routes.UiRoutes;
 import mindustrytool.features.agentapi.routes.WorldRoutes;
 import mindustrytool.features.agentapi.server.AgentApiRoute;
 import mindustrytool.features.agentapi.server.AgentApiRouter;
@@ -39,14 +45,19 @@ import mindustrytool.features.agentapi.server.AgentHttpServer;
 import mindustrytool.features.agentapi.server.AgentMainThreadDispatcher;
 import mindustrytool.features.agentapi.services.AgentChatLog;
 import mindustrytool.features.agentapi.services.AgentCommandLog;
+import mindustrytool.features.agentapi.services.AgentEventLog;
+import mindustrytool.features.agentapi.services.AgentOverlayRenderer;
 import mindustrytool.features.agentapi.services.AgentScriptEngine;
 import mindustrytool.features.agentapi.services.DisplayCaptureBridge;
 import mindustrytool.features.agentapi.services.GameLifecycleService;
 import mindustrytool.features.agentapi.services.InstructionProvider;
+import mindustrytool.features.agentapi.services.MapEditorService;
 import mindustrytool.features.agentapi.services.PlayerInputOverride;
 import mindustrytool.features.agentapi.services.ScreenshotBridge;
 import mindustrytool.features.agentapi.services.SourceRepository;
 import mindustrytool.features.agentapi.services.TickStepper;
+import mindustrytool.features.agentapi.services.UiRefRegistry;
+import mindustrytool.features.agentapi.services.VirtualCursorOverlay;
 import mindustrytool.features.agentapi.ui.AgentApiSettingsDialog;
 import mindustrytool.features.agentapi.ui.AgentChatDialog;
 import mindustrytool.features.agentapi.ui.AgentLogDialog;
@@ -65,9 +76,14 @@ public class AgentApiFeature extends Feature {
     private final Cons<StateChangeEvent> stateListener = event -> syncGamePaused();
     private final PlayerInputOverride playerInputOverride = new PlayerInputOverride(this::isEnabled);
     private final DisplayCaptureBridge displayCaptureBridge = new DisplayCaptureBridge(this::isEnabled);
+    private final VirtualCursorOverlay virtualCursor = new VirtualCursorOverlay(this::isEnabled);
+    private final AgentOverlayRenderer overlayRenderer = new AgentOverlayRenderer(this::isEnabled);
+    private final UiRefRegistry uiRefRegistry = new UiRefRegistry();
+    private final MapEditorService mapEditorService = new MapEditorService(virtualCursor);
 
     private @Nullable AgentHttpServer server;
     private @Nullable AgentChatLog chatLog;
+    private @Nullable AgentEventLog eventLog;
     private @Nullable AgentScriptEngine scriptEngine;
     private @Nullable TickStepper tickStepper;
     private @Nullable AgentApiSettingsDialog settingsDialog;
@@ -305,6 +321,7 @@ public class AgentApiFeature extends Feature {
         commandLog.open();
 
         AgentChatLog nextChatLog = new AgentChatLog();
+        AgentEventLog nextEventLog = new AgentEventLog(this::isEnabled);
         AgentScriptEngine nextScriptEngine = new AgentScriptEngine();
         TickStepper nextTickStepper = new TickStepper();
         SourceRepository nextSourceRepo = new SourceRepository(
@@ -322,18 +339,25 @@ public class AgentApiFeature extends Feature {
         AgentMainThreadDispatcher dispatcher = new AgentMainThreadDispatcher();
 
         AgentApiRouter activeRouter = buildRouter(
-                nextChatLog, nextScriptEngine, nextTickStepper, nextSourceRepo, nextLifecycle, nextScreenshot,
-                dispatcher, port);
+                nextChatLog, nextEventLog, nextScriptEngine, nextTickStepper, nextSourceRepo, nextLifecycle,
+                nextScreenshot, dispatcher, port);
 
         this.chatLog = nextChatLog;
+        this.eventLog = nextEventLog;
         this.scriptEngine = nextScriptEngine;
         this.tickStepper = nextTickStepper;
         this.activePort = port;
         this.routerBuilt = true;
 
+        if (this.eventLog != null) {
+            this.eventLog.stop();
+        }
         nextChatLog.start();
+        nextEventLog.start();
         playerInputOverride.register();
         displayCaptureBridge.register();
+        virtualCursor.register();
+        overlayRenderer.register();
         attachAgentRunner(activeRouter, dispatcher);
         if (!stateListenerRegistered) {
             Events.on(StateChangeEvent.class, stateListener);
@@ -368,6 +392,9 @@ public class AgentApiFeature extends Feature {
         }
         playerInputOverride.clear();
         displayCaptureBridge.clearPending();
+        virtualCursor.clear();
+        overlayRenderer.clear();
+        uiRefRegistry.clear();
         if (stateListenerRegistered) {
             Events.remove(StateChangeEvent.class, stateListener);
             stateListenerRegistered = false;
@@ -381,6 +408,11 @@ public class AgentApiFeature extends Feature {
         chatLog = null;
         if (currentChat != null) {
             currentChat.stop();
+        }
+        AgentEventLog currentEventLog = eventLog;
+        eventLog = null;
+        if (currentEventLog != null) {
+            currentEventLog.stop();
         }
         TickStepper currentStepper = tickStepper;
         tickStepper = null;
@@ -414,6 +446,7 @@ public class AgentApiFeature extends Feature {
             return;
         }
         AgentChatLog nextChatLog = chatLog != null ? chatLog : new AgentChatLog();
+        AgentEventLog nextEventLog = eventLog != null ? eventLog : new AgentEventLog(this::isEnabled);
         AgentScriptEngine nextScriptEngine = scriptEngine != null ? scriptEngine : new AgentScriptEngine();
         TickStepper nextTickStepper = tickStepper != null ? tickStepper : new TickStepper();
         SourceRepository nextSourceRepo = new SourceRepository(
@@ -430,14 +463,18 @@ public class AgentApiFeature extends Feature {
         ScreenshotBridge nextScreenshot = new ScreenshotBridge();
         AgentMainThreadDispatcher dispatcher = new AgentMainThreadDispatcher();
         this.chatLog = nextChatLog;
+        this.eventLog = nextEventLog;
         this.scriptEngine = nextScriptEngine;
         this.tickStepper = nextTickStepper;
         playerInputOverride.register();
         displayCaptureBridge.register();
+        virtualCursor.register();
+        overlayRenderer.register();
+        nextEventLog.start();
         commandLog.open();
         AgentApiRouter activeRouter = buildRouter(
-                nextChatLog, nextScriptEngine, nextTickStepper, nextSourceRepo, nextLifecycle, nextScreenshot,
-                dispatcher, activePort);
+                nextChatLog, nextEventLog, nextScriptEngine, nextTickStepper, nextSourceRepo, nextLifecycle,
+                nextScreenshot, dispatcher, activePort);
         this.routerBuilt = true;
         attachAgentRunner(activeRouter, dispatcher);
     }
@@ -454,20 +491,22 @@ public class AgentApiFeature extends Feature {
             return;
         }
         AgentChatLog tempChat = new AgentChatLog();
+        AgentEventLog tempEventLog = new AgentEventLog(() -> false);
         AgentScriptEngine tempScript = new AgentScriptEngine();
         TickStepper tempStepper = new TickStepper();
         SourceRepository tempSource = new SourceRepository(new File(agentDataDir(), "source"), () -> "", () -> "");
         GameLifecycleService tempLifecycle = new GameLifecycleService(new File(agentDataDir(), "saves"));
         ScreenshotBridge tempScreenshot = new ScreenshotBridge();
         AgentMainThreadDispatcher dispatcher = new AgentMainThreadDispatcher();
-        buildRouter(tempChat, tempScript, tempStepper, tempSource, tempLifecycle, tempScreenshot, dispatcher,
-                activePort);
+        buildRouter(tempChat, tempEventLog, tempScript, tempStepper, tempSource, tempLifecycle, tempScreenshot,
+                dispatcher, activePort);
         routerBuilt = true;
     }
 
-    private AgentApiRouter buildRouter(AgentChatLog activeChatLog, AgentScriptEngine activeScriptEngine,
-            TickStepper activeTickStepper, SourceRepository activeSourceRepo, GameLifecycleService activeLifecycle,
-            ScreenshotBridge activeScreenshot, AgentMainThreadDispatcher dispatcher, int port) {
+    private AgentApiRouter buildRouter(AgentChatLog activeChatLog, AgentEventLog activeEventLog,
+            AgentScriptEngine activeScriptEngine, TickStepper activeTickStepper, SourceRepository activeSourceRepo,
+            GameLifecycleService activeLifecycle, ScreenshotBridge activeScreenshot,
+            AgentMainThreadDispatcher dispatcher, int port) {
         AgentApiRouter target = new AgentApiRouter();
         Prov<String> baseUrl = () -> session.baseUrl(port);
         new MetaRoutes(baseUrl, session::token, this::isSkipAuth, this::isJsEnabled, target).register(target);
@@ -483,6 +522,12 @@ public class AgentApiFeature extends Feature {
         new ScreenshotRoutes(activeScreenshot, displayCaptureBridge).register(target);
         new SourceRoutes(activeSourceRepo).register(target);
         new LogRoutes(commandLog).register(target);
+        new UiRoutes(uiRefRegistry, virtualCursor).register(target);
+        new EditorRoutes(mapEditorService).register(target);
+        new SchematicRoutes().register(target);
+        new OverlayRoutes(overlayRenderer).register(target);
+        new DiagnosticRoutes().register(target);
+        new EventRoutes(activeEventLog).register(target);
         new BatchRoutes(target).register(target);
         if (!routerBuilt) {
             for (AgentApiRoute route : target.routes()) {
