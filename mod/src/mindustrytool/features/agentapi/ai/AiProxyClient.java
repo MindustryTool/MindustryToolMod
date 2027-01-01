@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
@@ -33,18 +32,60 @@ public final class AiProxyClient {
         public final List<AiChatMessage.ToolCall> toolCalls;
         public final @Nullable String model;
         public final @Nullable String finishReason;
+        public final @Nullable String providerProtocol;
+        public final @Nullable String providerMetadataJson;
 
         public ProxyResponse(String content, List<AiChatMessage.ToolCall> toolCalls) {
-            this(content, toolCalls, null, null);
+            this(content, toolCalls, null, null, null, null);
         }
 
         public ProxyResponse(String content, List<AiChatMessage.ToolCall> toolCalls,
                 @Nullable String model, @Nullable String finishReason) {
+            this(content, toolCalls, model, finishReason, null, null);
+        }
+
+        public ProxyResponse(
+                String content,
+                List<AiChatMessage.ToolCall> toolCalls,
+                @Nullable String model,
+                @Nullable String finishReason,
+                @Nullable String providerProtocol,
+                @Nullable String providerMetadataJson) {
             this.content = content;
             this.toolCalls = toolCalls;
             this.model = model;
             this.finishReason = finishReason;
+            this.providerProtocol = providerProtocol;
+            this.providerMetadataJson = providerMetadataJson;
         }
+    }
+
+    static final class DataUrl {
+        final String mimeType;
+        final String base64Data;
+
+        DataUrl(String mimeType, String base64Data) {
+            this.mimeType = mimeType;
+            this.base64Data = base64Data;
+        }
+    }
+
+    static final class RequestTarget {
+        final boolean byok;
+        final String protocol;
+        final String model;
+        final String baseUrl;
+
+        RequestTarget(boolean byok, String protocol, String model, String baseUrl) {
+            this.byok = byok;
+            this.protocol = protocol;
+            this.model = model;
+            this.baseUrl = baseUrl;
+        }
+    }
+
+    interface TargetTransport {
+        String complete(RequestTarget target, String requestJson) throws ProxyException;
     }
 
     public static final class ProxyException extends Exception {
@@ -80,7 +121,7 @@ public final class AiProxyClient {
         String complete(String requestJson) throws ProxyException;
     }
 
-    private final Transport transport;
+    private final TargetTransport transport;
     private final @Nullable AgentApiConfig config;
     private final int maxRetries;
     private final long baseBackoffMs;
@@ -90,7 +131,7 @@ public final class AiProxyClient {
     }
 
     public AiProxyClient(@Nullable AgentApiConfig config) {
-        this(defaultTransport(config), config, DEFAULT_MAX_RETRIES, DEFAULT_BASE_BACKOFF_MS);
+        this(defaultTargetTransport(config), config, DEFAULT_MAX_RETRIES, DEFAULT_BASE_BACKOFF_MS);
     }
 
     public AiProxyClient(Transport transport) {
@@ -102,6 +143,11 @@ public final class AiProxyClient {
     }
 
     public AiProxyClient(Transport transport, @Nullable AgentApiConfig config, int maxRetries, long baseBackoffMs) {
+        this((target, requestJson) -> transport.complete(requestJson), config, maxRetries, baseBackoffMs);
+    }
+
+    private AiProxyClient(TargetTransport transport, @Nullable AgentApiConfig config, int maxRetries,
+            long baseBackoffMs) {
         this.transport = transport;
         this.config = config;
         this.maxRetries = Math.max(0, maxRetries);
@@ -121,18 +167,58 @@ public final class AiProxyClient {
             Boolp cancelled,
             @Nullable RetryListener retryListener)
             throws ProxyException {
-        ObjectNode payload = AgentApiJson.nodes().objectNode();
-        if (config != null && config.isByok()) {
-            payload.put("model", config.effectiveModel());
-        }
-        payload.set("messages", messages);
-        if (tools != null && tools.size() > 0) {
-            payload.set("tools", tools);
-            payload.put("tool_choice", "auto");
-        }
-        payload.put("temperature", temperature);
-        payload.put("max_tokens", maxTokens);
+        RequestTarget target = resolveTarget();
+        ObjectNode payload = OpenAiProtocol.buildPayload(
+                messages, tools, target.byok ? target.model : null, maxTokens, temperature);
+        return executeWithRetry(target, payload, messages.size(), cancelled, retryListener);
+    }
 
+    public ProxyResponse complete(
+            String systemPrompt,
+            String sessionSummary,
+            List<AiChatMessage> history,
+            boolean includeImages,
+            @Nullable ArrayNode tools,
+            int maxTokens,
+            double temperature,
+            Boolp cancelled,
+            @Nullable RetryListener retryListener)
+            throws ProxyException {
+        RequestTarget target = resolveTarget();
+        ObjectNode payload;
+        int messageCount;
+        if (AgentApiConfig.PROTOCOL_GEMINI.equals(target.protocol)) {
+            payload = GeminiProtocol.buildRequest(
+                    systemPrompt, sessionSummary, history, includeImages, tools, maxTokens, temperature);
+            messageCount = payload.path("contents").size();
+        } else if (AgentApiConfig.PROTOCOL_ANTHROPIC.equals(target.protocol)) {
+            payload = AnthropicProtocol.buildRequest(
+                    systemPrompt, sessionSummary, history, includeImages, tools, target.model, maxTokens, temperature);
+            messageCount = payload.path("messages").size();
+        } else {
+            payload = OpenAiProtocol.buildRequest(
+                    systemPrompt, sessionSummary, history, includeImages, tools,
+                    target.byok ? target.model : null, target.baseUrl, maxTokens, temperature);
+            messageCount = payload.path("messages").size();
+        }
+        return executeWithRetry(target, payload, messageCount, cancelled, retryListener);
+    }
+
+    private RequestTarget resolveTarget() {
+        if (config == null || !config.isByok()) {
+            return new RequestTarget(false, AgentApiConfig.PROTOCOL_OPENAI, "", Config.API_URL);
+        }
+        String protocol = config.activeProtocol();
+        return new RequestTarget(true, protocol, config.effectiveModel(protocol), config.effectiveBaseUrl(protocol));
+    }
+
+    private ProxyResponse executeWithRetry(
+            RequestTarget target,
+            ObjectNode payload,
+            int messageCount,
+            Boolp cancelled,
+            @Nullable RetryListener retryListener)
+            throws ProxyException {
         String requestJson;
         try {
             requestJson = AgentApiJson.mapper().writeValueAsString(payload);
@@ -142,18 +228,18 @@ public final class AiProxyClient {
         }
 
         int payloadBytes = requestJson.getBytes(StandardCharsets.UTF_8).length;
-        int messageCount = messages.size();
         int maxAttempts = maxRetries + 1;
         long totalStartedNs = System.nanoTime();
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
-                String raw = transport.complete(requestJson);
-                return parseResponse(raw);
+                String raw = transport.complete(target, requestJson);
+                return parseResponse(target.protocol, raw);
             } catch (ProxyException e) {
                 boolean canRetry = attempt < maxAttempts && e.isRetryable() && !cancelled.get();
                 if (!canRetry) {
                     long elapsedMs = (System.nanoTime() - totalStartedNs) / 1_000_000L;
                     StringBuilder meta = new StringBuilder();
+                    meta.append("Protocol: ").append(target.protocol).append('\n');
                     if (e.statusCode > 0) {
                         meta.append("HTTP status: ").append(e.statusCode).append('\n');
                     }
@@ -208,69 +294,20 @@ public final class AiProxyClient {
     }
 
     public static ProxyResponse parseResponse(String raw) throws ProxyException {
-        try {
-            JsonNode root = AgentApiJson.mapper().readTree(raw);
-            if (root != null && root.hasNonNull("error")) {
-                JsonNode errNode = root.get("error");
-                int code = errNode.isObject() ? errNode.path("code").asInt(502) : 502;
-                String errMessage = formatErrorNode(errNode);
-                String summary = errMessage.isEmpty() ? "AI upstream returned error" : errMessage;
-                throw new ProxyException(code, summary, "Raw body:\n" + truncate(raw, 1200));
-            }
-            JsonNode choices = root.path("choices");
-            if (!choices.isArray() || choices.size() == 0) {
-                String model = root.hasNonNull("model") ? root.get("model").asText() : "unknown";
-                throw new ProxyException(502,
-                        "AI response contained no choices (model=" + model + ")",
-                        "Raw body:\n" + truncate(raw, 1200));
-            }
-            JsonNode first = choices.get(0);
-            JsonNode message = first.path("message");
-            String model = root.hasNonNull("model") ? root.get("model").asText() : null;
-            String finishReason = first.hasNonNull("finish_reason") ? first.get("finish_reason").asText() : null;
-            String content = "";
-            JsonNode contentNode = message.get("content");
-            if (contentNode != null && contentNode.isTextual()) {
-                content = contentNode.asText();
-            } else if (contentNode != null && contentNode.isArray()) {
-                StringBuilder sb = new StringBuilder();
-                for (JsonNode part : contentNode) {
-                    if (part.isTextual()) {
-                        sb.append(part.asText());
-                    } else if ("text".equals(part.path("type").asText())) {
-                        sb.append(part.path("text").asText(""));
-                    }
-                }
-                content = sb.toString();
-            }
-
-            List<AiChatMessage.ToolCall> calls = new ArrayList<>();
-            JsonNode callsNode = message.get("tool_calls");
-            if (callsNode != null && callsNode.isArray()) {
-                for (int i = 0; i < callsNode.size(); i++) {
-                    JsonNode entry = callsNode.get(i);
-                    String id = entry.path("id").asText("call_" + i);
-                    JsonNode fn = entry.path("function");
-                    String name = fn.path("name").asText("");
-                    JsonNode argsNode = fn.get("arguments");
-                    String argsJson = argsNode == null ? "{}"
-                            : argsNode.isTextual() ? argsNode.asText() : argsNode.toString();
-                    if (!name.isEmpty()) {
-                        calls.add(new AiChatMessage.ToolCall(id, name, argsJson));
-                    }
-                }
-            }
-            return new ProxyResponse(content, calls, model, finishReason);
-        } catch (ProxyException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new ProxyException(502,
-                    "Failed to parse AI response: " + e.getClass().getSimpleName() + ": " + e.getMessage(),
-                    "Raw body:\n" + truncate(raw != null ? raw : "", 1200));
-        }
+        return OpenAiProtocol.parseResponse(raw);
     }
 
-    private static Transport defaultTransport(@Nullable AgentApiConfig config) {
+    public static ProxyResponse parseResponse(String protocol, String raw) throws ProxyException {
+        if (AgentApiConfig.PROTOCOL_GEMINI.equals(protocol)) {
+            return GeminiProtocol.parseResponse(raw);
+        }
+        if (AgentApiConfig.PROTOCOL_ANTHROPIC.equals(protocol)) {
+            return AnthropicProtocol.parseResponse(raw);
+        }
+        return OpenAiProtocol.parseResponse(raw);
+    }
+
+    private static TargetTransport defaultTargetTransport(@Nullable AgentApiConfig config) {
         Request proxyApi = Request.builder()
                 .baseUrl(Config.API_URL)
                 .timeout(Duration.ofSeconds(75))
@@ -281,21 +318,31 @@ public final class AiProxyClient {
                 .timeout(Duration.ofSeconds(75))
                 .noRetry()
                 .build();
-        return requestJson -> {
-            boolean byok = config != null && config.isByok();
+        return (target, requestJson) -> {
             String endpoint;
             Request.RequestBuilder request;
-            if (byok) {
-                String apiKey = config.effectiveApiKey();
+            if (target.byok && config != null) {
+                String apiKey = config.effectiveApiKey(target.protocol);
                 if (apiKey.isEmpty()) {
-                    throw new ProxyException(401, "Custom API key is empty. Set it in Settings -> Cloud tab.");
+                    throw new ProxyException(401,
+                            "Custom API key is empty for " + target.protocol + ". Set it in Settings -> Cloud tab.");
                 }
-                String base = config.effectiveBaseUrl();
-                endpoint = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
-                request = directApi.post(endpoint)
-                        .header("Authorization", "Bearer " + apiKey)
-                        .header("HTTP-Referer", "https://mindustry-tool.com")
-                        .header("X-Title", "MindustryTool");
+                if (AgentApiConfig.PROTOCOL_GEMINI.equals(target.protocol)) {
+                    endpoint = GeminiProtocol.endpoint(target.baseUrl, target.model);
+                    request = directApi.post(endpoint)
+                            .header("x-goog-api-key", apiKey);
+                } else if (AgentApiConfig.PROTOCOL_ANTHROPIC.equals(target.protocol)) {
+                    endpoint = AnthropicProtocol.endpoint(target.baseUrl);
+                    request = directApi.post(endpoint)
+                            .header("x-api-key", apiKey)
+                            .header("anthropic-version", AnthropicProtocol.ANTHROPIC_VERSION);
+                } else {
+                    endpoint = OpenAiProtocol.endpoint(target.baseUrl);
+                    request = directApi.post(endpoint)
+                            .header("Authorization", "Bearer " + apiKey)
+                            .header("HTTP-Referer", "https://mindustry-tool.com")
+                            .header("X-Title", "MindustryTool");
+                }
             } else {
                 endpoint = Config.API_URL + "/ai/chat/completions";
                 request = proxyApi.post("/ai/chat/completions");
@@ -334,10 +381,11 @@ public final class AiProxyClient {
         };
     }
 
-    private static String extractHttpMessage(HttpException http) {
+    static String extractHttpMessage(HttpException http) {
         JsonNode body = http.errorBody();
-        if (body != null && body.isObject()) {
-            JsonNode msg = body.get("message");
+        JsonNode objectBody = body != null && body.isArray() && body.size() > 0 ? body.get(0) : body;
+        if (objectBody != null && objectBody.isObject()) {
+            JsonNode msg = objectBody.get("message");
             if (msg != null && msg.isTextual() && !msg.asText().trim().isEmpty()) {
                 return msg.asText().trim();
             }
@@ -350,14 +398,14 @@ public final class AiProxyClient {
             if (msg != null && msg.isArray() && msg.size() > 0) {
                 return formatArrayMessages(msg);
             }
-            if (body.hasNonNull("error")) {
-                String formatted = formatErrorNode(body.get("error"));
+            if (objectBody.hasNonNull("error")) {
+                String formatted = formatErrorNode(objectBody.get("error"));
                 if (!formatted.isEmpty()) {
                     return formatted;
                 }
             }
-            if (body.hasNonNull("errors") && body.get("errors").isArray()) {
-                String formatted = formatArrayMessages(body.get("errors"));
+            if (objectBody.hasNonNull("errors") && objectBody.get("errors").isArray()) {
+                String formatted = formatArrayMessages(objectBody.get("errors"));
                 if (!formatted.isEmpty()) {
                     return formatted;
                 }
@@ -370,7 +418,55 @@ public final class AiProxyClient {
         return "HTTP " + http.statusCode();
     }
 
-    private static String formatErrorNode(JsonNode err) {
+    static @Nullable JsonNode tryParseJson(@Nullable String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return AgentApiJson.mapper().readTree(raw);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static ObjectNode parseObjectOrWrap(@Nullable String raw) {
+        JsonNode parsed = tryParseJson(raw);
+        if (parsed != null && parsed.isObject()) {
+            return (ObjectNode) parsed;
+        }
+        ObjectNode wrapped = AgentApiJson.nodes().objectNode();
+        if (parsed != null) {
+            wrapped.set("result", parsed);
+        } else {
+            wrapped.put("result", raw != null ? raw : "");
+        }
+        return wrapped;
+    }
+
+    static @Nullable DataUrl parseDataUrl(String dataUrl) {
+        if (!dataUrl.startsWith("data:")) {
+            return null;
+        }
+        int comma = dataUrl.indexOf(',');
+        if (comma < 0) {
+            return null;
+        }
+        String header = dataUrl.substring("data:".length(), comma);
+        if (!header.endsWith(";base64")) {
+            return null;
+        }
+        String mimeType = header.substring(0, header.length() - ";base64".length()).trim();
+        if (mimeType.isEmpty()) {
+            mimeType = "image/png";
+        }
+        String data = dataUrl.substring(comma + 1).trim();
+        if (data.isEmpty()) {
+            return null;
+        }
+        return new DataUrl(mimeType, data);
+    }
+
+    static String formatErrorNode(@Nullable JsonNode err) {
         if (err == null || err.isNull()) {
             return "";
         }
@@ -438,7 +534,7 @@ public final class AiProxyClient {
         return sb.toString();
     }
 
-    private static String truncate(String text, int maxChars) {
+    static String truncate(String text, int maxChars) {
         return text.length() > maxChars ? text.substring(0, maxChars) + "..." : text;
     }
 }

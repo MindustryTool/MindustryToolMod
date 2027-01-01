@@ -76,8 +76,11 @@ public class AgentChatView extends Component {
         });
         Readable<Boolean> isByok = feature.config.cloudProvider.signal()
                 .map(AgentApiConfig.PROVIDER_BYOK::equals);
-        Readable<Boolean> hasByokKey = feature.config.byokApiKey.signal()
-                .map(k -> k != null && !k.trim().isEmpty());
+        Readable<Boolean> hasByokKey = computed(() -> {
+            String protocol = AgentApiConfig.normalizeProtocol(feature.config.byokProtocol.signal().get());
+            String key = feature.config.apiKeyConfig(protocol).signal().get();
+            return key != null && !key.trim().isEmpty();
+        });
         Readable<Boolean> hasAuth = computed(() -> Boolean.TRUE.equals(isByok.get())
                 ? Boolean.TRUE.equals(hasByokKey.get())
                 : Boolean.TRUE.equals(loggedIn.get()));
@@ -88,7 +91,13 @@ public class AgentChatView extends Component {
         Readable<Boolean> hasPendingQuestion = runner.pendingQuestion().map(q -> q != null);
         Readable<List<AiChatMessage>> messageList = runner.messages();
 
-        return column().props(grow(), maxWidth(760f), top(), center(), gap(unit(2)), padding(unit(2))).children(() -> {
+        Readable<Float> chatWidth = computed(() -> {
+            float viewport = dvw(Vars.mobile ? 98f : 92f).get();
+            return viewport > 0f ? Math.min(AgentChatDialog.MAX_CHAT_WIDTH, viewport) : AgentChatDialog.MAX_CHAT_WIDTH;
+        });
+
+        return column().props(grow(), prefWidth(chatWidth), maxWidth(chatWidth), top(), center(),
+                gap(unit(2)), padding(Vars.mobile ? unit(1) : unit(2))).children(() -> {
             SettingCard.card().children(() -> {
                 row().props(growX(), center(), gap(unit(1.5f))).children(() -> {
                     text(statusLabel).props(color(Pal.accent), growX(), left(), textWrap(true));

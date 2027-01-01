@@ -4,14 +4,22 @@ import static solim.UI.*;
 
 import arc.Core;
 import arc.scene.Element;
+import arc.util.Nullable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import mindustry.gen.Icon;
 import mindustry.graphics.Pal;
+import mindustrytool.components.FileIcon;
 import mindustrytool.components.SettingCard;
 import mindustrytool.components.SettingScaffold;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.agentapi.AgentApiConfig;
 import mindustrytool.features.agentapi.AgentApiFeature;
 import mindustrytool.features.agentapi.AgentSession.StatusKind;
+import mindustrytool.features.agentapi.ai.AiModelDiscovery;
+import mindustrytool.features.agentapi.ai.AiModelDiscovery.ModelInfo;
 import mindustrytool.services.auth.MindustryAuthProvider;
 import solim.core.Component;
 import solim.input.SolimTextField;
@@ -21,18 +29,39 @@ import solim.reactive.Signal;
 
 public class AgentApiSettingsView extends Component {
 
+    private static final class ProtocolModelState {
+        final Signal<List<ModelInfo>> models = Signal.of(new ArrayList<>());
+        final Signal<Boolean> loading = Signal.of(false);
+        final Signal<String> error = Signal.of("");
+        final Signal<Integer> fetchedCount = Signal.of(-1);
+        int requestGeneration;
+    }
+
     private final AgentApiFeature feature;
     private final Signal<Boolean> tokenVisible = Signal.of(false);
     private final Signal<Boolean> apiKeyVisible = Signal.of(false);
     private final Signal<Boolean> loggedIn = Signal.of(false);
     private final Signal<String> portInput;
     private final Signal<Boolean> portInvalid = Signal.of(false);
+    private final Map<String, ProtocolModelState> modelStates = new HashMap<>();
+    private @Nullable AgentModelPickerDialog activePicker;
 
     public AgentApiSettingsView(AgentApiFeature feature) {
         this.feature = feature;
         Integer storedPort = feature.config.port.get();
         this.portInput = Signal.of(String.valueOf(storedPort != null ? storedPort : AgentApiConfig.DEFAULT_PORT));
+        modelStates.put(AgentApiConfig.PROTOCOL_OPENAI, new ProtocolModelState());
+        modelStates.put(AgentApiConfig.PROTOCOL_GEMINI, new ProtocolModelState());
+        modelStates.put(AgentApiConfig.PROTOCOL_ANTHROPIC, new ProtocolModelState());
         refreshAuth();
+    }
+
+    @Override
+    protected void onDispose() {
+        if (activePicker != null) {
+            activePicker.hide();
+            activePicker = null;
+        }
     }
 
     private void refreshAuth() {
@@ -146,57 +175,209 @@ public class AgentApiSettingsView extends Component {
             });
 
             when(isByok).props(growX()).thenDo(() -> {
+                Readable<String> protocolSignal = feature.config.byokProtocol.signal()
+                        .map(AgentApiConfig::normalizeProtocol);
+                Readable<Boolean> isOpenAi = protocolSignal.map(AgentApiConfig.PROTOCOL_OPENAI::equals);
+                Readable<Boolean> isGemini = protocolSignal.map(AgentApiConfig.PROTOCOL_GEMINI::equals);
+                Readable<Boolean> isAnthropic = protocolSignal.map(AgentApiConfig.PROTOCOL_ANTHROPIC::equals);
+
                 column().props(growX(), gap(unit(2))).children(() -> {
                     column().props(growX(), gap(unit(1))).children(() -> {
-                        text(Core.bundle.get("feature.agent-api.cloud.api-key"))
+                        text(Core.bundle.get("feature.agent-api.cloud.protocol"))
                                 .props(color(WebStyles.Colors.GHOST_FG), left());
-                        SolimTextField keyField = textField(feature.config.byokApiKey.signal())
-                                .props(growX(), height(unit(10)), prefHeight(unit(10)));
-                        Effect.of(apiKeyVisible, visible -> {
-                            if (keyField.field() != null) {
-                                keyField.field().setPasswordMode(!Boolean.TRUE.equals(visible));
-                                keyField.field().setPasswordCharacter('•');
-                            }
-                        });
                         wrap().props(growX(), gap(unit(1.5f))).children(() -> {
-                            button(apiKeyVisible.map(v -> Boolean.TRUE.equals(v)
-                                    ? Core.bundle.get("feature.agent-api.button.hide")
-                                    : Core.bundle.get("feature.agent-api.button.reveal")),
-                                    () -> apiKeyVisible.set(!Boolean.TRUE.equals(apiKeyVisible.peek())))
-                                    .props(style(WebStyles.outlineText()), height(unit(9)), prefHeight(unit(9)),
-                                            paddingX(unit(2f)));
+                            button(Core.bundle.get("feature.agent-api.cloud.protocol.openai"),
+                                    () -> feature.config.byokProtocol.set(AgentApiConfig.PROTOCOL_OPENAI))
+                                    .props(style(WebStyles.filterChipText()), checked(isOpenAi),
+                                            height(unit(9)), prefHeight(unit(9)), paddingX(unit(2f)));
 
-                            button(Core.bundle.get("feature.agent-api.chat.button.clear"),
-                                    () -> feature.config.byokApiKey.set(""))
-                                    .props(style(WebStyles.dangerText()), height(unit(9)), prefHeight(unit(9)),
-                                            paddingX(unit(2f)));
+                            button(Core.bundle.get("feature.agent-api.cloud.protocol.gemini"),
+                                    () -> feature.config.byokProtocol.set(AgentApiConfig.PROTOCOL_GEMINI))
+                                    .props(style(WebStyles.filterChipText()), checked(isGemini),
+                                            height(unit(9)), prefHeight(unit(9)), paddingX(unit(2f)));
+
+                            button(Core.bundle.get("feature.agent-api.cloud.protocol.anthropic"),
+                                    () -> feature.config.byokProtocol.set(AgentApiConfig.PROTOCOL_ANTHROPIC))
+                                    .props(style(WebStyles.filterChipText()), checked(isAnthropic),
+                                            height(unit(9)), prefHeight(unit(9)), paddingX(unit(2f)));
                         });
-                        text(Core.bundle.get("feature.agent-api.cloud.api-key-note"))
-                                .props(color(WebStyles.Colors.GHOST_FG), fontScale(0.85f), textWrap(true), growX(),
-                                        left());
                     });
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    column().props(growX(), gap(unit(1))).children(() -> {
-                        text(Core.bundle.get("feature.agent-api.cloud.model"))
-                                .props(color(WebStyles.Colors.GHOST_FG), left());
-                        SolimTextField modelField = textField(feature.config.byokModel.signal())
-                                .props(growX(), height(unit(10)), prefHeight(unit(10)));
-                        modelField.setPlaceholder(AgentApiConfig.DEFAULT_MODEL);
-                    });
-
-                    divider().props(color(WebStyles.Colors.SECTION_BORDER));
-
-                    column().props(growX(), gap(unit(1))).children(() -> {
-                        text(Core.bundle.get("feature.agent-api.cloud.base-url"))
-                                .props(color(WebStyles.Colors.GHOST_FG), left());
-                        SolimTextField baseUrlField = textField(feature.config.byokBaseUrl.signal())
-                                .props(growX(), height(unit(10)), prefHeight(unit(10)));
-                        baseUrlField.setPlaceholder(AgentApiConfig.DEFAULT_BYOK_BASE_URL);
-                    });
+                    when(isOpenAi).props(growX()).thenDo(() -> protocolFields(AgentApiConfig.PROTOCOL_OPENAI));
+                    when(isGemini).props(growX()).thenDo(() -> protocolFields(AgentApiConfig.PROTOCOL_GEMINI));
+                    when(isAnthropic).props(growX()).thenDo(() -> protocolFields(AgentApiConfig.PROTOCOL_ANTHROPIC));
                 });
             });
+        });
+    }
+
+    private Component protocolFields(String protocol) {
+        ProtocolModelState state = modelState(protocol);
+        Readable<Boolean> hasKey = feature.config.apiKeyConfig(protocol).signal()
+                .map(k -> k != null && !k.trim().isEmpty());
+        Readable<Boolean> refreshDisabled = computed(() -> !Boolean.TRUE.equals(hasKey.get())
+                || Boolean.TRUE.equals(state.loading.get()));
+        Readable<String> modelStatus = computed(() -> {
+            if (Boolean.TRUE.equals(state.loading.get())) {
+                return Core.bundle.get("feature.agent-api.models.loading");
+            }
+            String err = state.error.get();
+            if (err != null && !err.isEmpty()) {
+                return err;
+            }
+            Integer count = state.fetchedCount.get();
+            if (count != null && count >= 0) {
+                return Core.bundle.format("feature.agent-api.models.count", count);
+            }
+            return "";
+        });
+        Readable<Boolean> hasModelStatus = modelStatus.map(s -> s != null && !s.isEmpty());
+        Readable<Boolean> hasModelError = state.error.map(e -> e != null && !e.isEmpty());
+
+        return column().props(growX(), gap(unit(2))).children(() -> {
+            column().props(growX(), gap(unit(1))).children(() -> {
+                text(Core.bundle.get("feature.agent-api.cloud.api-key"))
+                        .props(color(WebStyles.Colors.GHOST_FG), left());
+                row().props(growX(), gap(unit(1.5f)), center()).children(() -> {
+                    SolimTextField keyField = textField(feature.config.apiKeyConfig(protocol).signal())
+                            .props(growX(), height(unit(10)), prefHeight(unit(10)));
+                    Effect.of(apiKeyVisible, visible -> {
+                        if (keyField.field() != null) {
+                            keyField.field().setPasswordMode(!Boolean.TRUE.equals(visible));
+                            keyField.field().setPasswordCharacter('•');
+                        }
+                    });
+                    button(() -> apiKeyVisible.set(!Boolean.TRUE.equals(apiKeyVisible.peek())))
+                            .props(style(WebStyles.ghost()), size(unit(10)), prefWidth(unit(10)),
+                                    prefHeight(unit(10)),
+                                    tooltip(apiKeyVisible.map(v -> Boolean.TRUE.equals(v)
+                                            ? Core.bundle.get("feature.agent-api.button.hide")
+                                            : Core.bundle.get("feature.agent-api.button.reveal"))))
+                            .children(() -> icon(apiKeyVisible.map(v -> Boolean.TRUE.equals(v)
+                                    ? FileIcon.of("eye-off.png", Icon.eye)
+                                    : FileIcon.of("eye.png", Icon.eye)))
+                                    .props(size(unit(5)), prefWidth(unit(5)), prefHeight(unit(5))));
+                });
+                text(Core.bundle.get("feature.agent-api.cloud.api-key-note"))
+                        .props(color(WebStyles.Colors.GHOST_FG), fontScale(0.85f), textWrap(true), growX(), left());
+            });
+
+            divider().props(color(WebStyles.Colors.SECTION_BORDER));
+
+            column().props(growX(), gap(unit(1))).children(() -> {
+                text(Core.bundle.get("feature.agent-api.cloud.model"))
+                        .props(color(WebStyles.Colors.GHOST_FG), left());
+                row().props(growX(), gap(unit(1.5f)), center()).children(() -> {
+                    SolimTextField modelField = textField(feature.config.modelConfig(protocol).signal())
+                            .props(growX(), height(unit(10)), prefHeight(unit(10)));
+                    modelField.setPlaceholder(AgentApiConfig.defaultModel(protocol));
+
+                    button(() -> openModelPicker(protocol))
+                            .props(style(WebStyles.outline()), size(unit(10)), prefWidth(unit(10)),
+                                    prefHeight(unit(10)),
+                                    tooltip(Core.bundle.get("feature.agent-api.models.select-tooltip")))
+                            .children(() -> icon(FileIcon.of("chevron-down.png", Icon.downOpen))
+                                    .props(size(unit(5)), prefWidth(unit(5)), prefHeight(unit(5))));
+
+                    button(() -> fetchModels(protocol, true))
+                            .props(style(WebStyles.outline()), size(unit(10)), prefWidth(unit(10)),
+                                    prefHeight(unit(10)),
+                                    disabled(refreshDisabled),
+                                    tooltip(Core.bundle.get("feature.agent-api.models.refresh")))
+                            .children(() -> icon(FileIcon.of("refresh-cw.png", Icon.refresh))
+                                    .props(size(unit(5)), prefWidth(unit(5)), prefHeight(unit(5))));
+                });
+                when(hasModelStatus).props(growX()).thenDo(() -> {
+                    text(modelStatus).props(
+                            color(hasModelError.map(err -> Boolean.TRUE.equals(err)
+                                    ? WebStyles.Colors.DANGER
+                                    : WebStyles.Colors.GHOST_FG)),
+                            fontScale(0.85f), textWrap(true), growX(), left());
+                });
+            });
+
+            divider().props(color(WebStyles.Colors.SECTION_BORDER));
+
+            column().props(growX(), gap(unit(1))).children(() -> {
+                text(Core.bundle.get("feature.agent-api.cloud.base-url"))
+                        .props(color(WebStyles.Colors.GHOST_FG), left());
+                SolimTextField baseUrlField = textField(feature.config.baseUrlConfig(protocol).signal())
+                        .props(growX(), height(unit(10)), prefHeight(unit(10)));
+                baseUrlField.setPlaceholder(AgentApiConfig.defaultBaseUrl(protocol));
+            });
+        });
+    }
+
+    private ProtocolModelState modelState(String protocol) {
+        String normalized = AgentApiConfig.normalizeProtocol(protocol);
+        ProtocolModelState state = modelStates.get(normalized);
+        if (state == null) {
+            state = new ProtocolModelState();
+            modelStates.put(normalized, state);
+        }
+        return state;
+    }
+
+    private void openModelPicker(String protocol) {
+        ProtocolModelState state = modelState(protocol);
+        String apiKey = feature.config.effectiveApiKey(protocol);
+        String baseUrl = feature.config.effectiveBaseUrl(protocol);
+        List<ModelInfo> cached = !apiKey.isEmpty()
+                ? AiModelDiscovery.getCached(protocol, baseUrl, apiKey)
+                : null;
+        if (cached != null) {
+            state.models.set(cached);
+            state.error.set("");
+            state.fetchedCount.set(cached.size());
+        } else if (!apiKey.isEmpty() && !Boolean.TRUE.equals(state.loading.peek())) {
+            fetchModels(protocol, false);
+        }
+        if (activePicker != null) {
+            activePicker.hide();
+        }
+        activePicker = new AgentModelPickerDialog(
+                feature.config.modelConfig(protocol),
+                state.models,
+                state.loading,
+                state.error,
+                () -> fetchModels(protocol, true));
+        activePicker.show();
+    }
+
+    private void fetchModels(String protocol, boolean forceRefresh) {
+        ProtocolModelState state = modelState(protocol);
+        String apiKey = feature.config.effectiveApiKey(protocol);
+        String baseUrl = feature.config.effectiveBaseUrl(protocol);
+        if (apiKey.isEmpty()) {
+            state.error.set(Core.bundle.get("feature.agent-api.chat.byok-key-required"));
+            return;
+        }
+        final int generation = ++state.requestGeneration;
+        state.loading.set(true);
+        state.error.set("");
+        AiModelDiscovery.fetchModels(protocol, baseUrl, apiKey, forceRefresh).whenComplete((list, err) -> {
+            Runnable apply = () -> {
+                if (state.requestGeneration != generation) {
+                    return;
+                }
+                state.loading.set(false);
+                if (err != null) {
+                    state.error.set(Core.bundle.format("feature.agent-api.models.error",
+                            AiModelDiscovery.describeError(err)));
+                    return;
+                }
+                List<ModelInfo> safeList = list != null ? list : new ArrayList<>();
+                state.models.set(safeList);
+                state.fetchedCount.set(safeList.size());
+                state.error.set("");
+            };
+            if (Core.app != null) {
+                Core.app.post(apply);
+            } else {
+                apply.run();
+            }
         });
     }
 

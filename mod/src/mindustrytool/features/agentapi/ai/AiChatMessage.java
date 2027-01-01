@@ -14,11 +14,19 @@ public final class AiChatMessage {
         public final String id;
         public final String name;
         public final String argumentsJson;
+        public final @Nullable String extraContentJson;
 
         public ToolCall(String id, String name, String argumentsJson) {
+            this(id, name, argumentsJson, null);
+        }
+
+        public ToolCall(String id, String name, String argumentsJson, @Nullable String extraContentJson) {
             this.id = id;
             this.name = name;
             this.argumentsJson = argumentsJson;
+            this.extraContentJson = extraContentJson != null && !extraContentJson.trim().isEmpty()
+                    ? extraContentJson
+                    : null;
         }
 
         public ObjectNode toJson() {
@@ -26,6 +34,7 @@ public final class AiChatMessage {
             node.put("id", id);
             node.put("name", name);
             node.put("argumentsJson", argumentsJson);
+            writeOptionalJsonField(node, "extraContent", extraContentJson);
             return node;
         }
 
@@ -39,7 +48,8 @@ public final class AiChatMessage {
             if (name.isEmpty()) {
                 return null;
             }
-            return new ToolCall(id, name, args);
+            String extraContent = readOptionalJsonField(node.get("extraContent"));
+            return new ToolCall(id, name, args, extraContent);
         }
     }
 
@@ -54,6 +64,8 @@ public final class AiChatMessage {
     public final @Nullable String imageMeta;
     public final @Nullable String imageDataUrl;
     public final @Nullable String errorDetails;
+    public final @Nullable String providerProtocol;
+    public final @Nullable String providerMetadataJson;
 
     public AiChatMessage(
             String id,
@@ -66,7 +78,8 @@ public final class AiChatMessage {
             @Nullable List<ToolCall> toolCalls,
             @Nullable String imageMeta,
             @Nullable String imageDataUrl) {
-        this(id, role, content, time, toolCallId, toolName, toolArgsJson, toolCalls, imageMeta, imageDataUrl, null);
+        this(id, role, content, time, toolCallId, toolName, toolArgsJson, toolCalls, imageMeta, imageDataUrl, null,
+                null, null);
     }
 
     public AiChatMessage(
@@ -81,6 +94,24 @@ public final class AiChatMessage {
             @Nullable String imageMeta,
             @Nullable String imageDataUrl,
             @Nullable String errorDetails) {
+        this(id, role, content, time, toolCallId, toolName, toolArgsJson, toolCalls, imageMeta, imageDataUrl,
+                errorDetails, null, null);
+    }
+
+    public AiChatMessage(
+            String id,
+            String role,
+            String content,
+            long time,
+            @Nullable String toolCallId,
+            @Nullable String toolName,
+            @Nullable String toolArgsJson,
+            @Nullable List<ToolCall> toolCalls,
+            @Nullable String imageMeta,
+            @Nullable String imageDataUrl,
+            @Nullable String errorDetails,
+            @Nullable String providerProtocol,
+            @Nullable String providerMetadataJson) {
         this.id = id;
         this.role = role;
         this.content = content != null ? content : "";
@@ -92,6 +123,12 @@ public final class AiChatMessage {
         this.imageMeta = imageMeta;
         this.imageDataUrl = imageDataUrl;
         this.errorDetails = errorDetails;
+        this.providerProtocol = providerProtocol != null && !providerProtocol.trim().isEmpty()
+                ? providerProtocol.trim()
+                : null;
+        this.providerMetadataJson = providerMetadataJson != null && !providerMetadataJson.trim().isEmpty()
+                ? providerMetadataJson
+                : null;
     }
 
     public static AiChatMessage user(String id, String content) {
@@ -104,8 +141,17 @@ public final class AiChatMessage {
     }
 
     public static AiChatMessage assistant(String id, String content, @Nullable List<ToolCall> calls) {
+        return assistant(id, content, calls, null, null);
+    }
+
+    public static AiChatMessage assistant(
+            String id,
+            String content,
+            @Nullable List<ToolCall> calls,
+            @Nullable String providerProtocol,
+            @Nullable String providerMetadataJson) {
         return new AiChatMessage(id, "assistant", content, System.currentTimeMillis(), null, null, null, calls, null,
-                null);
+                null, null, providerProtocol, providerMetadataJson);
     }
 
     public static AiChatMessage tool(String id, String toolCallId, String toolName, String argsJson, String result,
@@ -153,6 +199,10 @@ public final class AiChatMessage {
         if (errorDetails != null && !errorDetails.isEmpty()) {
             node.put("errorDetails", errorDetails);
         }
+        if (providerProtocol != null) {
+            node.put("providerProtocol", providerProtocol);
+        }
+        writeOptionalJsonField(node, "providerMetadata", providerMetadataJson);
         return node;
     }
 
@@ -172,6 +222,8 @@ public final class AiChatMessage {
         String toolArgsJson = node.hasNonNull("toolArgsJson") ? node.get("toolArgsJson").asText() : null;
         String imageMeta = node.hasNonNull("imageMeta") ? node.get("imageMeta").asText() : null;
         String errorDetails = node.hasNonNull("errorDetails") ? node.get("errorDetails").asText() : null;
+        String providerProtocol = node.hasNonNull("providerProtocol") ? node.get("providerProtocol").asText() : null;
+        String providerMetadataJson = readOptionalJsonField(node.get("providerMetadata"));
         List<ToolCall> calls = new ArrayList<>();
         JsonNode callsNode = node.get("toolCalls");
         if (callsNode != null && callsNode.isArray()) {
@@ -183,7 +235,26 @@ public final class AiChatMessage {
             }
         }
         return new AiChatMessage(id, role, content, time, toolCallId, toolName, toolArgsJson, calls, imageMeta, null,
-                errorDetails);
+                errorDetails, providerProtocol, providerMetadataJson);
+    }
+
+    private static void writeOptionalJsonField(ObjectNode target, String fieldName, @Nullable String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return;
+        }
+        try {
+            target.set(fieldName, AgentApiJson.mapper().readTree(json));
+        } catch (Exception e) {
+            target.put(fieldName, json);
+        }
+    }
+
+    private static @Nullable String readOptionalJsonField(@Nullable JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        String raw = node.isTextual() ? node.asText() : node.toString();
+        return raw != null && !raw.trim().isEmpty() ? raw : null;
     }
 
     public int approxChars() {

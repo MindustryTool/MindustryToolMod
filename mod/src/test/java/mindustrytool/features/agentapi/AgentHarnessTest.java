@@ -17,8 +17,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import mindustrytool.features.agentapi.ai.AgentInProcessClient;
 import mindustrytool.features.agentapi.ai.AgentRunner;
 import mindustrytool.features.agentapi.ai.AiChatMessage;
+import mindustrytool.features.agentapi.ai.AiModelDiscovery;
+import mindustrytool.features.agentapi.ai.AiModelDiscovery.ModelInfo;
 import mindustrytool.features.agentapi.ai.AiProxyClient;
 import mindustrytool.features.agentapi.ai.AiSessionStore;
+import mindustrytool.features.agentapi.ai.AnthropicProtocol;
+import mindustrytool.features.agentapi.ai.GeminiProtocol;
+import mindustrytool.features.agentapi.ai.OpenAiProtocol;
 import mindustrytool.features.agentapi.ai.PendingQuestion;
 import mindustrytool.features.agentapi.routes.ScriptRoutes;
 import mindustrytool.features.agentapi.server.AgentApiExecution;
@@ -527,9 +532,359 @@ class AgentHarnessTest extends ArcTestEnv {
             assertEquals("sk-or-test", cfg.effectiveApiKey());
             assertEquals("custom/model", cfg.effectiveModel());
             assertEquals("https://example.com/v1", cfg.effectiveBaseUrl());
+            assertEquals(AgentApiConfig.PROTOCOL_OPENAI, cfg.activeProtocol());
+
+            cfg.byokProtocol.set(AgentApiConfig.PROTOCOL_GEMINI);
+            cfg.geminiApiKey.set("  gm-key  ");
+            cfg.geminiModel.set("  gemini-2.5-pro  ");
+            cfg.geminiBaseUrl.set("https://generativelanguage.googleapis.com/v1beta/");
+            assertEquals(AgentApiConfig.PROTOCOL_GEMINI, cfg.activeProtocol());
+            assertEquals("gm-key", cfg.effectiveApiKey());
+            assertEquals("gemini-2.5-pro", cfg.effectiveModel());
+            assertEquals("https://generativelanguage.googleapis.com/v1beta", cfg.effectiveBaseUrl());
+
+            cfg.byokProtocol.set(AgentApiConfig.PROTOCOL_ANTHROPIC);
+            cfg.anthropicApiKey.set("  sk-ant-test  ");
+            assertEquals(AgentApiConfig.PROTOCOL_ANTHROPIC, cfg.activeProtocol());
+            assertEquals("sk-ant-test", cfg.effectiveApiKey());
+            assertEquals(AgentApiConfig.DEFAULT_ANTHROPIC_MODEL, cfg.effectiveModel());
+            assertEquals(AgentApiConfig.DEFAULT_ANTHROPIC_BASE_URL, cfg.effectiveBaseUrl());
+
+            cfg.byokProtocol.set(AgentApiConfig.PROTOCOL_OPENAI);
+            assertEquals("sk-or-test", cfg.effectiveApiKey());
+            assertEquals("custom/model", cfg.effectiveModel());
+            assertEquals("https://example.com/v1", cfg.effectiveBaseUrl());
+
+            cfg.cloudProvider.set(AgentApiConfig.PROVIDER_PROXY);
+            assertEquals(AgentApiConfig.PROTOCOL_OPENAI, cfg.activeProtocol());
         } finally {
             Core.settings = previous;
         }
+    }
+
+    @Test
+    void openAiProtocolRoundTripsProviderMetadataAndHandlesGoogleFallback() throws Exception {
+        String raw = "{\"model\":\"gemini-2.5-flash\",\"choices\":[{\"finish_reason\":\"tool_calls\","
+                + "\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning_content\":\"think step\","
+                + "\"reasoning_details\":[{\"type\":\"reasoning.encrypted\",\"data\":\"enc1\"}],"
+                + "\"extra_content\":{\"google\":{\"thought_signature\":\"msgSig\"}},"
+                + "\"tool_calls\":["
+                + "{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"api_call\","
+                + "\"arguments\":\"{\\\"method\\\":\\\"GET\\\",\\\"path\\\":\\\"/state\\\"}\"},"
+                + "\"extra_content\":{\"google\":{\"thought_signature\":\"sig1\"}}},"
+                + "{\"id\":\"c2\",\"type\":\"function\",\"function\":{\"name\":\"list_routes\","
+                + "\"arguments\":\"{}\"}}]}}]}";
+
+        AiProxyClient.ProxyResponse resp = OpenAiProtocol.parseResponse(raw);
+        assertEquals(AgentApiConfig.PROTOCOL_OPENAI, resp.providerProtocol);
+        assertNotNull(resp.providerMetadataJson);
+        assertEquals(2, resp.toolCalls.size());
+        assertNotNull(resp.toolCalls.get(0).extraContentJson);
+        assertEquals(null, resp.toolCalls.get(1).extraContentJson);
+
+        AiSessionStore store = new AiSessionStore(new File(tempDir, "openai-meta"));
+        store.addMessage(AiChatMessage.user(store.nextId(), "Check"));
+        store.addMessage(AiChatMessage.assistant(
+                store.nextId(), resp.content, resp.toolCalls, resp.providerProtocol, resp.providerMetadataJson));
+        store.addMessage(AiChatMessage.tool(store.nextId(), "c1", "api_call", "{}", "{\"ok\":true}", null));
+        store.addMessage(AiChatMessage.tool(store.nextId(), "c2", "list_routes", "{}", "[]", null));
+        store.save();
+
+        AiSessionStore reloaded = new AiSessionStore(new File(tempDir, "openai-meta"));
+        reloaded.load();
+        JsonNode req = OpenAiProtocol.buildRequest(
+                "sys", "", reloaded.snapshot(), false, null, "gemini-2.5-flash",
+                "https://generativelanguage.googleapis.com/v1beta/openai", 1024, 0.2);
+        JsonNode assistant = req.path("messages").get(2);
+        assertEquals("think step", assistant.path("reasoning_content").asText());
+        assertEquals("enc1", assistant.path("reasoning_details").get(0).path("data").asText());
+        assertEquals("msgSig", assistant.path("extra_content").path("google").path("thought_signature").asText());
+        assertEquals("sig1", assistant.path("tool_calls").get(0).path("extra_content").path("google")
+                .path("thought_signature").asText());
+        assertFalse(assistant.path("tool_calls").get(1).has("extra_content"));
+
+        List<AiChatMessage> legacy = new ArrayList<>();
+        legacy.add(AiChatMessage.user("u1", "hi"));
+        legacy.add(AiChatMessage.assistant("a1", "",
+                Collections.singletonList(new AiChatMessage.ToolCall("c9", "api_call", "{}"))));
+        legacy.add(AiChatMessage.tool("t1", "c9", "api_call", "{}", "{}", null));
+
+        JsonNode googleLegacy = OpenAiProtocol.buildRequest(
+                "sys", "", legacy, false, null, "gemini-2.5-flash",
+                "https://generativelanguage.googleapis.com/v1beta/openai", 1024, 0.2);
+        assertEquals(GeminiProtocol.SKIP_THOUGHT_SIGNATURE, googleLegacy.path("messages").get(2).path("tool_calls")
+                .get(0).path("extra_content").path("google").path("thought_signature").asText());
+
+        JsonNode openRouterLegacy = OpenAiProtocol.buildRequest(
+                "sys", "", legacy, false, null, "openai/gpt-4o-mini",
+                "https://openrouter.ai/api/v1", 1024, 0.2);
+        assertFalse(openRouterLegacy.path("messages").get(2).path("tool_calls").get(0).has("extra_content"));
+
+        boolean threwArrayErr = false;
+        try {
+            OpenAiProtocol.parseResponse(
+                    "[{\"error\":{\"code\":400,\"message\":\"missing thought_signature\"}}]");
+        } catch (AiProxyClient.ProxyException e) {
+            threwArrayErr = true;
+            assertEquals(400, e.statusCode);
+            assertTrue(e.getMessage().contains("missing thought_signature"));
+        }
+        assertTrue(threwArrayErr);
+    }
+
+    @Test
+    void geminiProtocolRoundTripsPartsAndFallsBackAcrossProviders() throws Exception {
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+                GeminiProtocol.endpoint("https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash"));
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+                GeminiProtocol.endpoint("https://generativelanguage.googleapis.com", "models/gemini-2.5-flash"));
+
+        String raw = "{\"modelVersion\":\"gemini-2.5-flash\",\"candidates\":[{\"finishReason\":\"STOP\","
+                + "\"content\":{\"role\":\"model\",\"parts\":["
+                + "{\"text\":\"internal reasoning\",\"thought\":true},"
+                + "{\"text\":\"Checking state.\"},"
+                + "{\"functionCall\":{\"id\":\"fc-1\",\"name\":\"api_call\","
+                + "\"args\":{\"method\":\"GET\",\"path\":\"/state\"}},\"thoughtSignature\":\"gemSig1\"},"
+                + "{\"functionCall\":{\"name\":\"list_routes\",\"args\":{}}}]}}]}";
+
+        AiProxyClient.ProxyResponse resp = GeminiProtocol.parseResponse(raw);
+        assertEquals("Checking state.", resp.content);
+        assertEquals("gemini-2.5-flash", resp.model);
+        assertEquals(AgentApiConfig.PROTOCOL_GEMINI, resp.providerProtocol);
+        assertEquals(2, resp.toolCalls.size());
+        assertEquals("fc-1", resp.toolCalls.get(0).id);
+
+        AiSessionStore store = new AiSessionStore(new File(tempDir, "gemini-meta"));
+        store.addMessage(AiChatMessage.user(store.nextId(), "Inspect"));
+        store.addMessage(AiChatMessage.assistant(
+                store.nextId(), resp.content, resp.toolCalls, resp.providerProtocol, resp.providerMetadataJson));
+        store.addMessage(AiChatMessage.tool(store.nextId(), "fc-1", "api_call", "{}", "{\"ok\":true}", null));
+        store.addMessage(AiChatMessage.tool(store.nextId(), "call_1", "list_routes", "{}", "[{\"path\":\"/state\"}]",
+                null));
+        store.addMessage(AiChatMessage.userImage(
+                store.nextId(), "Screenshot", "10x10 PNG", "data:image/png;base64,QUFB"));
+        store.save();
+
+        AiSessionStore reloaded = new AiSessionStore(new File(tempDir, "gemini-meta"));
+        reloaded.load();
+        List<AiChatMessage> historyWithImage = new ArrayList<>(reloaded.snapshot());
+        historyWithImage.set(historyWithImage.size() - 1,
+                AiChatMessage.userImage("img", "Screenshot", "10x10 PNG", "data:image/png;base64,QUFB"));
+
+        JsonNode req = GeminiProtocol.buildRequest(
+                "system text", "prior sum", historyWithImage, true, AgentInProcessClient.toolSchemas(), 2048, 0.2);
+        assertTrue(req.path("systemInstruction").path("parts").get(0).path("text").asText().contains("prior sum"));
+        assertTrue(req.path("tools").get(0).path("functionDeclarations").size() == 4);
+
+        JsonNode modelParts = req.path("contents").get(1).path("parts");
+        assertEquals(4, modelParts.size());
+        assertTrue(modelParts.get(0).path("thought").asBoolean());
+        assertEquals("gemSig1", modelParts.get(2).path("thoughtSignature").asText());
+        assertFalse(modelParts.get(3).has("thoughtSignature"));
+
+        JsonNode userReplyParts = req.path("contents").get(2).path("parts");
+        assertEquals("user", req.path("contents").get(2).path("role").asText());
+        assertEquals("fc-1", userReplyParts.get(0).path("functionResponse").path("id").asText());
+        assertTrue(userReplyParts.get(0).path("functionResponse").path("response").path("ok").asBoolean());
+        assertFalse(userReplyParts.get(1).path("functionResponse").has("id"));
+        assertTrue(userReplyParts.get(1).path("functionResponse").path("response").path("result").isArray());
+        assertEquals("image/png", userReplyParts.get(3).path("inlineData").path("mimeType").asText());
+        assertEquals("QUFB", userReplyParts.get(3).path("inlineData").path("data").asText());
+
+        List<AiChatMessage> crossProvider = new ArrayList<>();
+        crossProvider.add(AiChatMessage.user("u1", "hi"));
+        crossProvider.add(AiChatMessage.assistant(
+                "a1",
+                "calling",
+                Collections.singletonList(new AiChatMessage.ToolCall("tu1", "api_call", "{\"path\":\"/state\"}")),
+                AgentApiConfig.PROTOCOL_ANTHROPIC,
+                "[{\"type\":\"thinking\",\"thinking\":\"secret\",\"signature\":\"antSig\"},"
+                        + "{\"type\":\"tool_use\",\"id\":\"tu1\",\"name\":\"api_call\",\"input\":{\"path\":\"/state\"}}]"));
+        JsonNode fallbackReq = GeminiProtocol.buildRequest("sys", "", crossProvider, false, null, 512, 0.2);
+        JsonNode fallbackParts = fallbackReq.path("contents").get(1).path("parts");
+        assertEquals("calling", fallbackParts.get(0).path("text").asText());
+        assertEquals(GeminiProtocol.SKIP_THOUGHT_SIGNATURE, fallbackParts.get(1).path("thoughtSignature").asText());
+    }
+
+    @Test
+    void anthropicProtocolRoundTripsThinkingBlocksAndMergesToolResults() throws Exception {
+        assertEquals("https://api.anthropic.com/v1/messages",
+                AnthropicProtocol.endpoint("https://api.anthropic.com/v1"));
+        assertEquals("https://api.anthropic.com/v1/messages",
+                AnthropicProtocol.endpoint("https://api.anthropic.com"));
+
+        String raw = "{\"model\":\"claude-sonnet-4-6\",\"stop_reason\":\"tool_use\",\"content\":["
+                + "{\"type\":\"thinking\",\"thinking\":\"plan it\",\"signature\":\"antSig1\"},"
+                + "{\"type\":\"redacted_thinking\",\"data\":\"redacted1\"},"
+                + "{\"type\":\"text\",\"text\":\"Calling tool.\"},"
+                + "{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"api_call\","
+                + "\"input\":{\"method\":\"GET\",\"path\":\"/state\"}}]}";
+
+        AiProxyClient.ProxyResponse resp = AnthropicProtocol.parseResponse(raw);
+        assertEquals("Calling tool.", resp.content);
+        assertEquals("claude-sonnet-4-6", resp.model);
+        assertEquals("tool_use", resp.finishReason);
+        assertEquals(AgentApiConfig.PROTOCOL_ANTHROPIC, resp.providerProtocol);
+        assertEquals(1, resp.toolCalls.size());
+        assertEquals("toolu_1", resp.toolCalls.get(0).id);
+
+        AiSessionStore store = new AiSessionStore(new File(tempDir, "anthropic-meta"));
+        store.addMessage(AiChatMessage.user(store.nextId(), "Inspect"));
+        store.addMessage(AiChatMessage.assistant(
+                store.nextId(), resp.content, resp.toolCalls, resp.providerProtocol, resp.providerMetadataJson));
+        store.addMessage(AiChatMessage.tool(store.nextId(), "toolu_1", "api_call", "{}", "{\"ok\":true}", null));
+        store.addMessage(AiChatMessage.userImage(
+                store.nextId(), "Screenshot", "10x10 PNG", "data:image/png;base64,QkJC"));
+        store.save();
+
+        AiSessionStore reloaded = new AiSessionStore(new File(tempDir, "anthropic-meta"));
+        reloaded.load();
+        List<AiChatMessage> historyWithImage = new ArrayList<>(reloaded.snapshot());
+        historyWithImage.set(historyWithImage.size() - 1,
+                AiChatMessage.userImage("img", "Screenshot", "10x10 PNG", "data:image/png;base64,QkJC"));
+
+        JsonNode req = AnthropicProtocol.buildRequest(
+                "sys", "sum", historyWithImage, true, AgentInProcessClient.toolSchemas(),
+                "claude-sonnet-4-6", 2048, 0.2);
+        assertTrue(req.path("system").asText().contains("sum"));
+        assertTrue(req.path("tools").get(0).has("input_schema"));
+
+        JsonNode assistantBlocks = req.path("messages").get(1).path("content");
+        assertEquals(4, assistantBlocks.size());
+        assertEquals("thinking", assistantBlocks.get(0).path("type").asText());
+        assertEquals("antSig1", assistantBlocks.get(0).path("signature").asText());
+        assertEquals("redacted_thinking", assistantBlocks.get(1).path("type").asText());
+        assertEquals("tool_use", assistantBlocks.get(3).path("type").asText());
+
+        JsonNode userBlocks = req.path("messages").get(2).path("content");
+        assertEquals("user", req.path("messages").get(2).path("role").asText());
+        assertEquals("tool_result", userBlocks.get(0).path("type").asText());
+        assertEquals("toolu_1", userBlocks.get(0).path("tool_use_id").asText());
+        assertEquals("image", userBlocks.get(1).path("type").asText());
+        assertEquals("QkJC", userBlocks.get(1).path("source").path("data").asText());
+
+        List<AiChatMessage> crossProvider = new ArrayList<>();
+        crossProvider.add(AiChatMessage.user("u1", "hi"));
+        crossProvider.add(AiChatMessage.assistant(
+                "a1",
+                "from gemini",
+                Collections.singletonList(new AiChatMessage.ToolCall("g1", "api_call", "{\"path\":\"/state\"}")),
+                AgentApiConfig.PROTOCOL_GEMINI,
+                "[{\"text\":\"secret\",\"thought\":true},"
+                        + "{\"functionCall\":{\"name\":\"api_call\",\"args\":{\"path\":\"/state\"}},"
+                        + "\"thoughtSignature\":\"gemSig\"}]"));
+        JsonNode fallbackReq = AnthropicProtocol.buildRequest(
+                "sys", "", crossProvider, false, null, "claude-sonnet-4-6", 512, 0.2);
+        JsonNode fallbackBlocks = fallbackReq.path("messages").get(1).path("content");
+        assertEquals(2, fallbackBlocks.size());
+        assertEquals("text", fallbackBlocks.get(0).path("type").asText());
+        assertEquals("from gemini", fallbackBlocks.get(0).path("text").asText());
+        assertEquals("tool_use", fallbackBlocks.get(1).path("type").asText());
+    }
+
+    @Test
+    void runnerReplaysGeminiThoughtSignatureEndToEnd() throws Exception {
+        Settings previous = Core.settings;
+        Core.settings = new Settings();
+        try {
+            ConfigGroup group = ConfigGroup.of("agent-api-gemini-e2e");
+            AgentApiConfig cfg = new AgentApiConfig(group);
+            cfg.cloudProvider.set(AgentApiConfig.PROVIDER_BYOK);
+            cfg.byokProtocol.set(AgentApiConfig.PROTOCOL_GEMINI);
+            cfg.geminiApiKey.set("gm-test");
+
+            AgentApiRouter router = new AgentApiRouter();
+            router.register(AgentApiRoute.builder()
+                    .method("GET")
+                    .path("/state")
+                    .summary("State")
+                    .execution(AgentApiExecution.WORKER)
+                    .batchable(false)
+                    .handler(call -> AgentApiResult.ok(Collections.singletonMap("ok", true)))
+                    .build());
+            AiSessionStore store = new AiSessionStore(new File(tempDir, "gemini-e2e"));
+            AgentCommandLog log = new AgentCommandLog(new File(tempDir, "gemini-e2e"));
+            AgentInProcessClient tools = new AgentInProcessClient(router, new AgentMainThreadDispatcher(), log);
+
+            AtomicInteger calls = new AtomicInteger(0);
+            StringBuilder secondRequest = new StringBuilder();
+            AiProxyClient proxy = new AiProxyClient(requestJson -> {
+                if (calls.incrementAndGet() == 1) {
+                    return "{\"modelVersion\":\"gemini-2.5-flash\",\"candidates\":[{\"finishReason\":\"STOP\","
+                            + "\"content\":{\"role\":\"model\",\"parts\":["
+                            + "{\"functionCall\":{\"name\":\"api_call\","
+                            + "\"args\":{\"method\":\"GET\",\"path\":\"/state\"}},"
+                            + "\"thoughtSignature\":\"realGemSig\"}]}}]}";
+                }
+                secondRequest.append(requestJson);
+                return "{\"modelVersion\":\"gemini-2.5-flash\",\"candidates\":[{\"finishReason\":\"STOP\","
+                        + "\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Done.\"}]}}]}";
+            }, cfg, 0, 0L);
+
+            AgentRunner runner = new AgentRunner(store, tools, proxy);
+            runner.send("Check state");
+            runner.awaitIdleForTest();
+
+            assertEquals(2, calls.get());
+            assertTrue(secondRequest.toString().contains("realGemSig"));
+            assertFalse(secondRequest.toString().contains(GeminiProtocol.SKIP_THOUGHT_SIGNATURE));
+            assertEquals("Done.", store.snapshot().get(store.snapshot().size() - 1).content);
+        } finally {
+            Core.settings = previous;
+        }
+    }
+
+    @Test
+    void modelDiscoveryNormalizesEndpointsFiltersGeminiSortsAndBoundsCache() {
+        assertEquals("https://openrouter.ai/api/v1/models",
+                AiModelDiscovery.modelsEndpoint(AgentApiConfig.PROTOCOL_OPENAI,
+                        "https://openrouter.ai/api/v1/chat/completions"));
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                AiModelDiscovery.modelsEndpoint(AgentApiConfig.PROTOCOL_GEMINI,
+                        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"));
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                AiModelDiscovery.modelsEndpoint(AgentApiConfig.PROTOCOL_GEMINI,
+                        "https://generativelanguage.googleapis.com"));
+        assertEquals("https://api.anthropic.com/v1/models?limit=100",
+                AiModelDiscovery.modelsEndpoint(AgentApiConfig.PROTOCOL_ANTHROPIC,
+                        "https://api.anthropic.com/v1/messages"));
+
+        List<ModelInfo> openAi = AiModelDiscovery.normalizeAndSort(AiModelDiscovery.parseModels(
+                AgentApiConfig.PROTOCOL_OPENAI,
+                "{\"data\":[{\"id\":\"z-model\",\"name\":\"Z Model\"},{\"id\":\"a-model\"},"
+                        + "{\"id\":\"a-model\",\"name\":\"Alpha\"}]}"));
+        assertEquals(2, openAi.size());
+        assertEquals("a-model", openAi.get(0).id);
+        assertEquals("Alpha", openAi.get(0).displayName);
+        assertEquals("z-model", openAi.get(1).id);
+
+        String geminiJson = "{\"models\":["
+                + "{\"name\":\"models/gemini-2.5-flash\",\"displayName\":\"Gemini 2.5 Flash\","
+                + "\"supportedGenerationMethods\":[\"generateContent\"]},"
+                + "{\"name\":\"models/text-embedding-004\",\"displayName\":\"Embedding\","
+                + "\"supportedGenerationMethods\":[\"embedContent\"]}"
+                + "],\"nextPageToken\":\"tok-2\"}";
+        List<ModelInfo> gemini = AiModelDiscovery.parseModels(AgentApiConfig.PROTOCOL_GEMINI, geminiJson);
+        assertEquals(1, gemini.size());
+        assertEquals("gemini-2.5-flash", gemini.get(0).id);
+        assertEquals("Gemini 2.5 Flash", gemini.get(0).displayName);
+        assertEquals("tok-2", AiModelDiscovery.extractNextPageToken(geminiJson));
+
+        List<ModelInfo> anthropic = AiModelDiscovery.parseModels(
+                AgentApiConfig.PROTOCOL_ANTHROPIC,
+                "{\"data\":[{\"id\":\"claude-sonnet-4-6\",\"display_name\":\"Claude Sonnet 4.6\"}]}");
+        assertEquals(1, anthropic.size());
+        assertEquals("claude-sonnet-4-6", anthropic.get(0).id);
+        assertEquals("Claude Sonnet 4.6", anthropic.get(0).displayName);
+
+        AiModelDiscovery.clearCache();
+        for (int i = 0; i < AiModelDiscovery.MAX_CACHE_ENTRIES + 3; i++) {
+            AiModelDiscovery.putCached(AgentApiConfig.PROTOCOL_OPENAI, "https://example.com/v1", "k" + i, openAi);
+        }
+        assertEquals(null, AiModelDiscovery.getCached(AgentApiConfig.PROTOCOL_OPENAI, "https://example.com/v1", "k0"));
+        assertNotNull(AiModelDiscovery.getCached(AgentApiConfig.PROTOCOL_OPENAI, "https://example.com/v1",
+                "k" + (AiModelDiscovery.MAX_CACHE_ENTRIES + 2)));
+        AiModelDiscovery.clearCache();
     }
 
     private static byte[] fakePng(int width, int height) {
