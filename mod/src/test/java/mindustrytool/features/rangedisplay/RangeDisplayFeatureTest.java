@@ -30,6 +30,7 @@ import mindustry.world.blocks.defense.turrets.PointDefenseTurret;
 import mindustry.world.blocks.distribution.MassDriver;
 import mindustry.world.blocks.units.RepairTower;
 import mindustry.world.blocks.units.RepairTurret;
+import mindustry.world.meta.BuildVisibility;
 import mindustrytool.test.MindustryTestEnv;
 
 class RangeDisplayFeatureTest extends MindustryTestEnv {
@@ -237,8 +238,13 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
     void testCategoryTogglesAndReset() {
         RangeDisplayFeature feature = new RangeDisplayFeature();
         ItemTurret turret1 = new ItemTurret("test-hail");
+        turret1.buildVisibility = BuildVisibility.shown;
         ItemTurret turret2 = new ItemTurret("test-salvo");
+        turret2.buildVisibility = BuildVisibility.shown;
+        ItemTurret hiddenTurret = new ItemTurret("test-hidden-turret");
+        hiddenTurret.buildVisibility = BuildVisibility.hidden;
         MendProjector mender = new MendProjector("test-mend-proj");
+        mender.buildVisibility = BuildVisibility.shown;
 
         feature.rebuildBitSet();
 
@@ -246,6 +252,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         flushEffects();
         assertFalse(feature.isBlockEnabled(turret1));
         assertFalse(feature.isBlockEnabled(turret2));
+        assertTrue(feature.isBlockEnabled(hiddenTurret));
         assertTrue(feature.isBlockEnabled(mender));
 
         feature.setCategoryEnabled(true, true);

@@ -291,7 +291,7 @@ public class RangeDisplaySettingsView extends Component {
                 });
             }
             for (Block block : Vars.content.blocks()) {
-                if (block != null) {
+                if (block != null && block.canBeBuilt()) {
                     boolean matches = isTurret ? feature.isTurretBlock(block) : feature.isSupportBlock(block);
                     if (matches && activeBlocks.contains(block)) {
                         result.add(block);
@@ -302,7 +302,7 @@ public class RangeDisplaySettingsView extends Component {
         }
 
         for (Block block : Vars.content.blocks()) {
-            if (block != null) {
+            if (block != null && block.canBeBuilt()) {
                 boolean matches = isTurret ? feature.isTurretBlock(block) : feature.isSupportBlock(block);
                 if (matches) {
                     result.add(block);

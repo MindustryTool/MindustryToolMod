@@ -303,7 +303,7 @@ public class VisualizerFeature extends Feature {
             return;
         }
         for (Block block : Vars.content.blocks()) {
-            if (block != null && isTurretBlock(block)) {
+            if (block != null && block.canBeBuilt() && isTurretBlock(block)) {
                 getTurretSignal(block).set(enabled);
             }
         }

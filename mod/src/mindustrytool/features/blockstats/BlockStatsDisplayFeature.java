@@ -185,7 +185,8 @@ public class BlockStatsDisplayFeature extends Feature {
         Seq<Block> result = new Seq<>();
         for (int i = 0; i < blocks.size; i++) {
             Block block = blocks.get(i);
-            if (progress ? isProgressEligible(block) : isEfficiencyEligible(block)) {
+            if (block != null && block.canBeBuilt()
+                    && (progress ? isProgressEligible(block) : isEfficiencyEligible(block))) {
                 result.add(block);
             }
         }

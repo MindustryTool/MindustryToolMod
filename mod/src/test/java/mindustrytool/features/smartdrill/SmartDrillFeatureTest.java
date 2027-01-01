@@ -1,6 +1,8 @@
 package mindustrytool.features.smartdrill;
 
 import mindustry.world.Tile;
+import mindustry.world.blocks.production.Drill;
+import mindustry.world.meta.BuildVisibility;
 import mindustrytool.test.MindustryTestEnv;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,5 +83,16 @@ class SmartDrillFeatureTest extends MindustryTestEnv {
 
         feature.disable();
         assertFalse(feature.isEnabled());
+    }
+
+    @Test
+    void testHiddenDrillIsNotUnlocked() {
+        Drill hiddenDrill = new Drill("smart-drill-hidden");
+        hiddenDrill.buildVisibility = BuildVisibility.hidden;
+        Drill shownDrill = new Drill("smart-drill-shown");
+        shownDrill.buildVisibility = BuildVisibility.shown;
+
+        assertFalse(feature.isUnlocked(hiddenDrill));
+        assertTrue(feature.isUnlocked(shownDrill));
     }
 }

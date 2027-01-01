@@ -34,6 +34,7 @@ import mindustry.world.blocks.liquid.LiquidJunction;
 import mindustry.world.blocks.liquid.LiquidRouter;
 import mindustry.world.blocks.production.BeamDrill;
 import mindustry.world.blocks.production.Drill;
+import mindustry.world.meta.BuildVisibility;
 import mindustrytool.test.MindustryTestEnv;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -154,16 +155,24 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
 
         Conveyor conv1 = new Conveyor("cand-conv-1");
         conv1.size = 1;
+        conv1.buildVisibility = BuildVisibility.shown;
         Conveyor conv2 = new Conveyor("cand-conv-2");
         conv2.size = 1;
+        conv2.buildVisibility = BuildVisibility.shown;
+        Conveyor hiddenConv = new Conveyor("cand-conv-hidden");
+        hiddenConv.size = 1;
+        hiddenConv.buildVisibility = BuildVisibility.hidden;
         Conveyor convLarge = new Conveyor("cand-conv-large");
         convLarge.size = 2;
+        convLarge.buildVisibility = BuildVisibility.shown;
         Wall wall = new Wall("cand-wall-1");
         wall.size = 1;
+        wall.buildVisibility = BuildVisibility.shown;
 
         Seq<Block> candidates = feature.getUpgradeCandidates(conv1);
         assertEquals(1, candidates.size);
         assertEquals(conv2, candidates.first());
+        assertFalse(candidates.contains(hiddenConv));
 
         Seq<Block> wallCandidates = feature.getUpgradeCandidates(wall);
         assertTrue(wallCandidates.isEmpty());
@@ -177,8 +186,10 @@ class SmartUpgradeFeatureTest extends MindustryTestEnv {
 
         ItemBridge bridge1 = new ItemBridge("cand-item-bridge-1");
         bridge1.size = 1;
+        bridge1.buildVisibility = BuildVisibility.shown;
         BufferedItemBridge bridge2 = new BufferedItemBridge("cand-item-bridge-2");
         bridge2.size = 1;
+        bridge2.buildVisibility = BuildVisibility.shown;
 
         Seq<Block> bridgeCandidates = feature.getUpgradeCandidates(bridge1);
         assertEquals(1, bridgeCandidates.size);

@@ -209,7 +209,7 @@ public class VisualizerSettingsView extends Component {
                 });
             }
             for (Block block : Vars.content.blocks()) {
-                if (block != null && feature.isTurretBlock(block) && activeBlocks.contains(block)) {
+                if (block != null && block.canBeBuilt() && feature.isTurretBlock(block) && activeBlocks.contains(block)) {
                     result.add(block);
                 }
             }
@@ -217,7 +217,7 @@ public class VisualizerSettingsView extends Component {
         }
 
         for (Block block : Vars.content.blocks()) {
-            if (block != null && feature.isTurretBlock(block)) {
+            if (block != null && block.canBeBuilt() && feature.isTurretBlock(block)) {
                 result.add(block);
             }
         }

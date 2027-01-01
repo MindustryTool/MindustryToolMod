@@ -412,7 +412,7 @@ public class RangeDisplayFeature extends Feature {
             return;
         }
         for (Block block : Vars.content.blocks()) {
-            if (block == null) {
+            if (block == null || !block.canBeBuilt()) {
                 continue;
             }
             if (isTurret ? isTurretBlock(block) : isSupportBlock(block)) {

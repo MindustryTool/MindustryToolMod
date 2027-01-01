@@ -286,7 +286,7 @@ public class SmartUpgradeFeature extends Feature {
     }
 
     public static boolean isUnlocked(@Nullable Block block) {
-        if (block == null) {
+        if (block == null || !block.canBeBuilt()) {
             return false;
         }
         if (Vars.state == null || Vars.state.rules == null) {
