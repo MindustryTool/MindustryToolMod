@@ -48,7 +48,7 @@ public class ScreenshotSettingsView extends Component {
                         text(Core.bundle.get("feature.screenshot.settings.include-ui"))
                                 .props(color(Color.white), growX(), left());
                         spacer();
-                        checkbox("", feature.includeUiConfig.signal());
+                        switchToggle(feature.includeUiConfig.signal());
                     });
                 });
     }

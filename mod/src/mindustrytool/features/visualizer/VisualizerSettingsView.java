@@ -56,21 +56,21 @@ public class VisualizerSettingsView extends Component {
     private Component bridgesCard() {
         return SettingCard.section(Icon.waves,
                 Core.bundle.get("feature.visualizer.settings.section.bridges", "Bridges"), () -> {
-                    checkbox(Core.bundle.get("feature.visualizer.settings.show-item-bridges", "Show Item Bridges"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.show-item-bridges", "Show Item Bridges"),
                             feature.showItemBridgesConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.visualizer.settings.show-duct-bridges", "Show Duct Bridges"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.show-duct-bridges", "Show Duct Bridges"),
                             feature.showDuctBridgesConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.visualizer.settings.show-liquid-bridges", "Show Liquid Bridges"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.show-liquid-bridges", "Show Liquid Bridges"),
                             feature.showLiquidBridgesConfig.signal()).props(growX());
 
-                    checkbox(
+                    switchToggle(
                             Core.bundle.get("feature.visualizer.settings.show-bridge-flow-rate",
                                     "Show Bridge Flow Rate"),
                             feature.showBridgeFlowRateConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.visualizer.settings.hide-idle-bridge-flow", "Hide When Idle"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.hide-idle-bridge-flow", "Hide When Idle"),
                             feature.hideIdleBridgeFlowConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -108,21 +108,21 @@ public class VisualizerSettingsView extends Component {
     private Component turretsCard() {
         return SettingCard.section(Icon.turret,
                 Core.bundle.get("feature.visualizer.settings.section.turrets", "Turrets"), () -> {
-                    checkbox(Core.bundle.get("feature.visualizer.settings.show-ammo-badge", "Show Ammo Badge"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.show-ammo-badge", "Show Ammo Badge"),
                             feature.showAmmoBadgeConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.visualizer.settings.show-target-line", "Show Target Line"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.show-target-line", "Show Target Line"),
                             feature.showTargetLineConfig.signal()).props(growX());
 
-                    checkbox(
+                    switchToggle(
                             Core.bundle.get("feature.visualizer.settings.target-line-ally", "Show Allied Turret Lines"),
                             feature.targetLineAllyConfig.signal()).props(growX());
 
-                    checkbox(
+                    switchToggle(
                             Core.bundle.get("feature.visualizer.settings.target-line-enemy", "Show Enemy Turret Lines"),
                             feature.targetLineEnemyConfig.signal()).props(growX());
 
-                    checkbox(Core.bundle.get("feature.visualizer.settings.only-when-shooting", "Only When Shooting"),
+                    switchToggle(Core.bundle.get("feature.visualizer.settings.only-when-shooting", "Only When Shooting"),
                             feature.onlyWhenShootingConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));

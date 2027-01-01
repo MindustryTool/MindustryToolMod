@@ -76,7 +76,7 @@ public class GodModeSettingsView extends Component {
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.common.settings.hide-drag-handle", "Hide Drag Handle"),
+                    switchToggle(Core.bundle.get("feature.common.settings.hide-drag-handle", "Hide Drag Handle"),
                             feature.hideDragHandleConfig.signal()).props(growX());
                 });
     }

@@ -11,6 +11,7 @@ import mindustrytool.features.agentapi.server.AgentApiResult;
 import mindustrytool.features.agentapi.server.AgentApiRoute;
 import mindustrytool.features.agentapi.server.AgentApiRouter;
 import mindustrytool.features.agentapi.server.AgentApiValidation;
+import mindustrytool.features.agentapi.services.LogicGuideService;
 import mindustrytool.features.agentapi.services.WorldMutationService;
 
 public final class BuildRoutes implements AgentRouteModule {
@@ -130,6 +131,24 @@ public final class BuildRoutes implements AgentRouteModule {
                     return AgentApiResult.ok(WorldMutationService.fillBlocks(
                             x, y, width, height, block, rotation, team, Boolean.TRUE.equals(replace)));
                 })
+                .build());
+
+        router.register(AgentApiRoute.builder()
+                .method("GET")
+                .path("/logic/guide")
+                .summary("Read compact mlog guide: syntax, live limits, instructions, constraints, and debug steps")
+                .params(
+                        AgentApiParam.query("section", "string", "overview",
+                                "overview, basics, blocks, instructions, world, constraints, debug, or all"),
+                        AgentApiParam.query("instruction", "string",
+                                "Specific opcode name for notes, live enums, and example"),
+                        AgentApiParam.query("privileged", "boolean", "false",
+                                "Include world-processor-only instructions"))
+                .returns("compact mlog guide JSON")
+                .handler(call -> AgentApiResult.ok(LogicGuideService.query(
+                        call.queryParam("section"),
+                        call.queryParam("instruction"),
+                        call.queryBool("privileged", false))))
                 .build());
 
         router.register(AgentApiRoute.builder()

@@ -214,7 +214,7 @@ public class RoundedDrawable implements Drawable, DisposableOwner {
     }
 
     private int computeClampedRadius(float width, float height) {
-        int maxRadius = (int) (Math.min(width, height) / 2f);
+        int maxRadius = (int) ((Math.min(width, height) - 1f) / 2f);
         return Math.min(radius, Math.max(1, maxRadius));
     }
 

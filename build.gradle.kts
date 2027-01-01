@@ -253,6 +253,52 @@ tasks.register("checkSolimModifierImports") {
     }
 }
 
+tasks.register("checkAndroidDesugaring") {
+    group = "verification"
+    description = "Fails on Java APIs that generate D8 companion classes (*$-CC) or require Java 9+ at runtime on Android."
+    doLast {
+        val rules = listOf(
+            Regex("""(?<!\w)java\.util\.function(?:\.|\b)""") to "use arc.func.* instead of java.util.function.* (avoids D8 *-CC crash on Android)",
+            Regex("""(?<!\w)Comparator\.(comparing|comparingInt|comparingLong|comparingDouble|naturalOrder|reverseOrder|nullsFirst|nullsLast)\s*\(""") to "use a lambda comparator (e.g. (a, b) -> Integer.compare(...)) instead of Comparator.* (avoids Comparator$-CC crash on Android)",
+            Regex("""\.\s*(reversed|thenComparing|thenComparingInt|thenComparingLong|thenComparingDouble)\s*\(""") to "avoid Comparator default methods (avoids Comparator$-CC crash on Android)",
+            Regex("""(?<!\w)Predicate\.not\s*\(""") to "use a lambda instead of Predicate.not()",
+            Regex("""(?<!\w)(List|Set|Map)\.of\s*\(""") to "use Java 8 collections or Arrays.asList() instead of List/Set/Map.of()",
+            Regex("""(?<!Collectors)\.toList\s*\(""") to "use collect(Collectors.toList()) instead of Stream.toList()",
+            Regex("""\.\s*(isBlank|strip|stripLeading|stripTrailing)\s*\(""") to "use trim().isEmpty() / trim() instead of Java 11 String methods"
+        )
+        val failures = mutableListOf<String>()
+        val javaFiles = projectDir.walkTopDown()
+            .filter { it.isFile && it.extension == "java" }
+            .filter { f ->
+                val rel = f.relativeTo(projectDir).path.replace('\\', '/')
+                !rel.contains("/build/") && !rel.startsWith("build/") &&
+                    !rel.contains("/bin/") && !rel.startsWith("bin/") &&
+                    !rel.contains("/.gradle/") && !rel.contains("/out/") &&
+                    !rel.contains("/test/")
+            }.toList()
+        for (file in javaFiles) {
+            val rel = file.relativeTo(projectDir).path.replace('\\', '/')
+            val code = stripJavaTrivia(file.readText())
+            val lines = code.lines()
+            for (lineIndex in lines.indices) {
+                val line = lines[lineIndex]
+                for ((pattern, hint) in rules) {
+                    val match = pattern.find(line)
+                    if (match != null) {
+                        failures.add("$rel:${lineIndex + 1}: ${match.value.trim()} — $hint")
+                    }
+                }
+            }
+        }
+        if (failures.isNotEmpty()) {
+            throw GradleException(
+                "Android-incompatible API usage found (${failures.size}):\n" +
+                    failures.joinToString("\n")
+            )
+        }
+    }
+}
+
 tasks.register("check") {
     group = "verification"
     description = "Runs all subproject checks and localization bundle verification."
@@ -263,6 +309,7 @@ tasks.register("check") {
 tasks.named("check") {
     dependsOn("checkNoFullyQualifiedNames")
     dependsOn("checkSolimModifierImports")
+    dependsOn("checkAndroidDesugaring")
 }
 
 project(":mod") {

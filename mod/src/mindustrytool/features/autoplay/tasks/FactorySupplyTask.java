@@ -837,7 +837,7 @@ public class FactorySupplyTask implements AutoplayTask {
     @Override
     public void buildSettings(AutoplayFeature feature) {
         column().props(growX(), gap(unit(1))).children(() -> {
-            checkbox(Core.bundle.get("feature.autoplay.settings.factory-supply.conservative"), conservative.signal())
+            switchToggle(Core.bundle.get("feature.autoplay.settings.factory-supply.conservative"), conservative.signal())
                     .props(growX());
             text(Core.bundle.get("feature.autoplay.settings.factory-supply.conservative.description"))
                     .props(color(WebStyles.Colors.GHOST_FG), growX(), left(), textWrap());

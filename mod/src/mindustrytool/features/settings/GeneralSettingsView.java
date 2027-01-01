@@ -61,7 +61,7 @@ public class GeneralSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(true), growX());
                 });
                 spacer();
-                checkbox("", ModSettings.betaParticipate.signal());
+                switchToggle(ModSettings.betaParticipate.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -74,7 +74,7 @@ public class GeneralSettingsView extends Component {
                             .props(color(WebStyles.Colors.GHOST_FG), left(), textWrap(true), growX());
                 });
                 spacer();
-                checkbox("", ModSettings.sharePresence.signal());
+                switchToggle(ModSettings.sharePresence.signal());
             });
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));

@@ -33,12 +33,12 @@ public class QuickRotateSettingsView extends Component {
 
     private Component optionsCard() {
         return SettingCard.section(Icon.settings, Core.bundle.get("feature.quick-rotate.settings.title"), () -> {
-            checkbox(Core.bundle.get("feature.quick-rotate.settings.auto-dismiss"),
+            switchToggle(Core.bundle.get("feature.quick-rotate.settings.auto-dismiss"),
                     feature.autoDismissConfig.signal()).props(growX());
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-            checkbox(Core.bundle.get("feature.quick-rotate.settings.offset-above"),
+            switchToggle(Core.bundle.get("feature.quick-rotate.settings.offset-above"),
                     feature.offsetAboveConfig.signal()).props(growX());
         });
     }

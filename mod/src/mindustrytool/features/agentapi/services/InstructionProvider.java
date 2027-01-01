@@ -33,7 +33,7 @@ public final class InstructionProvider {
         builder.append("## Workflow\n");
         builder.append("1. Call `GET ").append(baseUrl).append("/routes` for the live route catalog and schemas.\n");
         builder.append("2. Inspect `GET /state`, `GET /content`, and `GET /blocks/around` before mutating.\n");
-        builder.append("3. Use `POST /blocks/place`, `POST /logic/write`, `POST /links/create`, or `POST /batch` to build.\n");
+        builder.append("3. Use `POST /blocks/place`, `POST /links/create`, or `POST /batch` to build. Only if writing or debugging mlog, call `GET /logic/guide` first (`?instruction=<name>` for details, `?privileged=true` for world-processor ops) and use `POST /logic/write` with `strict: true`.\n");
         builder.append("4. Use `POST /pause`, `POST /step`, and `GET /screenshot` to verify behavior and visuals.\n");
         if (jsEnabled) {
             builder.append("5. Use `GET /source/search` and `GET /source/file` for Mindustry source reference, or `POST /js` for direct inspection.\n\n");

@@ -104,7 +104,7 @@ public class GriefAlertSettingsView extends Component {
 
         row().props(growX(), gap(unit(2)), center()).children(() -> {
             icon(drawable).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)));
-            checkbox(label, feature.getBlockSignal(block)).props(growX());
+            switchToggle(label, feature.getBlockSignal(block)).props(growX());
         });
     }
 }

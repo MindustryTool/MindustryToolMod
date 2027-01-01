@@ -48,7 +48,7 @@ public class AutoplaySettingsView extends Component {
 
     private Component behaviorAndDisplayCard() {
         return SettingCard.section(Icon.settings, Core.bundle.get("team-resources.settings.section.layout", "Behavior & Display"), () -> {
-            checkbox(Core.bundle.get("feature.autoplay.settings.follow-unit"), feature.followUnit.signal()).props(growX());
+            switchToggle(Core.bundle.get("feature.autoplay.settings.follow-unit"), feature.followUnit.signal()).props(growX());
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
@@ -86,7 +86,7 @@ public class AutoplaySettingsView extends Component {
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-            checkbox(Core.bundle.get("feature.common.settings.hide-drag-handle"),
+            switchToggle(Core.bundle.get("feature.common.settings.hide-drag-handle"),
                     feature.hideDragHandleConfig.signal()).props(growX());
 
             divider().props(color(WebStyles.Colors.SECTION_BORDER));
@@ -211,8 +211,8 @@ public class AutoplaySettingsView extends Component {
                                              .children(() -> icon(eyeIcon).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)), color(eyeColor)));
 
 
-                                     checkbox("", taskEnabled)
-                                             .props(size(unit(8)), prefWidth(unit(8)), prefHeight(unit(8)), tooltip(Core.bundle.get("feature.autoplay.tooltip.toggle-task")));
+                                     switchToggle(taskEnabled)
+                                             .props(tooltip(Core.bundle.get("feature.autoplay.tooltip.toggle-task")));
                                  });
                              });
 

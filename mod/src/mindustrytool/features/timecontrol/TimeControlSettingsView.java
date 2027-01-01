@@ -99,7 +99,7 @@ public class TimeControlSettingsView extends Component {
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));
 
-                    checkbox(Core.bundle.get("feature.common.settings.hide-drag-handle"),
+                    switchToggle(Core.bundle.get("feature.common.settings.hide-drag-handle"),
                             feature.hideDragHandleConfig.signal()).props(growX());
 
                     divider().props(color(WebStyles.Colors.SECTION_BORDER));

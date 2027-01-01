@@ -57,9 +57,9 @@ class InputWidgetsTest extends SolimEnv {
     void switchBinding() {
         Signal<Boolean> on = Signal.of(false);
         Switch sw = new Switch(on);
-        assertEquals("OFF", sw.button().getText());
+        assertFalse(sw.isChecked());
         on.set(true);
-        assertEquals("ON", sw.button().getText());
+        assertTrue(sw.isChecked());
         sw.dispose();
     }
 
