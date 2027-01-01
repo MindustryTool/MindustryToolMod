@@ -7,10 +7,11 @@ import arc.graphics.Color;
 import arc.math.geom.Position;
 import arc.math.geom.Vec2;
 import arc.scene.style.TextureRegionDrawable;
+import arc.struct.Queue;
 import arc.util.Nullable;
 import mindustry.Vars;
-import mindustry.game.Team;
 import mindustry.entities.units.BuildPlan;
+import mindustry.game.Team;
 import mindustry.entities.units.WeaponMount;
 import mindustry.gen.Groups;
 import mindustry.gen.Icon;
@@ -27,9 +28,56 @@ public class FollowAssistTask implements AutoplayTask {
 
     public static final String ID = "follow-assist";
 
+    private static final TrackedBuildPlans assistedPlans = new TrackedBuildPlans();
+
     private final ConfigValue<String> targetPlayerName;
     private final Signal<String> status = Signal.of(Core.bundle.get("feature.autoplay.status.idle"));
     private final FollowAI ai = new FollowAI();
+
+    public static boolean isAssistedPlan(@Nullable BuildPlan plan) {
+        return assistedPlans.contains(plan);
+    }
+
+    public static void untrackAssistedPlan(@Nullable BuildPlan plan) {
+        assistedPlans.untrack(plan);
+    }
+
+    public static void clearAssistedPlans(@Nullable Unit unit) {
+        assistedPlans.clear(unit);
+    }
+
+    public static void pruneAssistedPlans(@Nullable Unit unit) {
+        if (assistedPlans.isEmpty()) {
+            return;
+        }
+        assistedPlans.cleanStale(unit);
+        if (unit == null) {
+            return;
+        }
+        for (int i = assistedPlans.size() - 1; i >= 0; i--) {
+            if (!TeammateBuildPlans.isActiveUncontested(unit.team, assistedPlans.get(i))) {
+                assistedPlans.removeAt(unit, i);
+            }
+        }
+    }
+
+    private static BuildPlan clonePlan(BuildPlan source) {
+        BuildPlan copy = source.breaking
+                ? new BuildPlan(source.x, source.y)
+                : new BuildPlan(source.x, source.y, source.rotation, source.block, source.config);
+        copy.breaking = source.breaking;
+        return copy;
+    }
+
+    private static @Nullable BuildPlan findPlanAt(Queue<BuildPlan> plans, BuildPlan target) {
+        for (int i = 0; i < plans.size; i++) {
+            BuildPlan plan = plans.get(i);
+            if (plan != null && plan.samePos(target)) {
+                return plan;
+            }
+        }
+        return null;
+    }
 
     public FollowAssistTask(AutoplayFeature feature) {
         this.targetPlayerName = feature.configGroup().stringValue("follow-assist.target-player", "");
@@ -61,16 +109,23 @@ public class FollowAssistTask implements AutoplayTask {
     }
 
     @Override
+    public void onStop(@Nullable Unit unit) {
+        clearAssistedPlans(unit);
+        ai.following = null;
+    }
+
+    @Override
     public boolean update(Unit unit) {
         if (!Vars.net.active() || Groups.player.size() <= 1) {
-            ai.following = null;
+            onStop(unit);
             status.set(Core.bundle.get("feature.autoplay.status.singleplayer"));
             return false;
         }
 
         String preferredName = targetPlayerName.get();
         Player target = preferredName != null && !preferredName.trim().isEmpty()
-                ? Groups.player.find(p -> p != Vars.player && p.team() == unit.team && preferredName.equals(p.name) && p.unit() != null && !p.unit().dead)
+                ? Groups.player.find(p -> p != Vars.player && p.team() == unit.team && preferredName.equals(p.name)
+                        && p.unit() != null && !p.unit().dead)
                 : null;
 
         if (target == null) {
@@ -78,7 +133,7 @@ public class FollowAssistTask implements AutoplayTask {
         }
 
         if (target == null) {
-            ai.following = null;
+            onStop(unit);
             status.set(Core.bundle.get("feature.autoplay.status.no-active-builders"));
             return false;
         }
@@ -105,9 +160,11 @@ public class FollowAssistTask implements AutoplayTask {
                     .props(color(WebStyles.Colors.GHOST_FG), growX(), left());
 
             wrap().props(gap(unit(1)), left()).children(() -> {
-                Readable<Boolean> anyChecked = targetPlayerName.signal().map(name -> name == null || name.trim().isEmpty());
+                Readable<Boolean> anyChecked = targetPlayerName.signal()
+                        .map(name -> name == null || name.trim().isEmpty());
                 button(() -> targetPlayerName.set(""))
-                        .props(checked(anyChecked), style(WebStyles.filterChipText()), paddingX(unit(2)), height(unit(8)), prefHeight(unit(8)))
+                        .props(checked(anyChecked), style(WebStyles.filterChipText()), paddingX(unit(2)),
+                                height(unit(8)), prefHeight(unit(8)))
                         .children(() -> text(Core.bundle.get("feature.autoplay.settings.follow-assist.any-builder"))
                                 .props(color(anyChecked.map(c -> c ? Color.white : Color.gray))));
 
@@ -118,7 +175,8 @@ public class FollowAssistTask implements AutoplayTask {
                     String pName = p.name;
                     Readable<Boolean> playerChecked = targetPlayerName.signal().map(name -> pName.equals(name));
                     button(() -> targetPlayerName.set(pName))
-                            .props(checked(playerChecked), style(WebStyles.filterChipText()), paddingX(unit(2)), height(unit(8)), prefHeight(unit(8)))
+                            .props(checked(playerChecked), style(WebStyles.filterChipText()), paddingX(unit(2)),
+                                    height(unit(8)), prefHeight(unit(8)))
                             .children(() -> text(pName)
                                     .props(color(playerChecked.map(c -> c ? Color.white : Color.gray))));
                 }
@@ -128,6 +186,7 @@ public class FollowAssistTask implements AutoplayTask {
 
     public static class FollowAI extends BaseAutoplayAI {
         public @Nullable Unit following;
+        private final Vec2 tempTarget = new Vec2();
 
         @Override
         public void updateMovement() {
@@ -135,29 +194,14 @@ public class FollowAssistTask implements AutoplayTask {
                 return;
             }
             if (following == null || !following.isAdded() || following.dead()) {
+                clearAssistedPlans(unit);
                 following = null;
                 return;
             }
+            pruneAssistedPlans(unit);
 
-            if (following.activelyBuilding() && unit.canBuild()) {
-                BuildPlan plan = following.buildPlan();
-                if (plan != null) {
-                    boolean alreadyQueued = false;
-                    for (int i = 0; i < unit.plans.size; i++) {
-                        BuildPlan p = unit.plans.get(i);
-                        if (p != null && p.samePos(plan)) {
-                            alreadyQueued = true;
-                            break;
-                        }
-                    }
-                    if (!alreadyQueued) {
-                        unit.plans.addFirst(plan);
-                    }
-                    Position target = plan.tile() != null ? plan.tile() : new Vec2(plan.x * Vars.tilesize, plan.y * Vars.tilesize);
-                    float range = Math.min(unit.type.buildRange - 20f, 100f);
-                    moveTo(target, Math.max(range - 10f, 20f), 20f);
-                    return;
-                }
+            if (assistBuilding()) {
+                return;
             }
 
             if (following.isShooting && following.mounts.length > 0) {
@@ -174,7 +218,8 @@ public class FollowAssistTask implements AutoplayTask {
                 }
             }
 
-            if (following.mineTile != null && following.mineTile.drop() != null && unit.canMine(following.mineTile.drop())) {
+            if (following.mineTile != null && following.mineTile.drop() != null
+                    && unit.canMine(following.mineTile.drop())) {
                 moveTo(following.mineTile, unit.type.mineRange / 2f, 20f);
                 if (unit.within(following.mineTile, unit.type.mineRange) && unit.validMine(following.mineTile)) {
                     unit.mineTile = following.mineTile;
@@ -183,6 +228,30 @@ public class FollowAssistTask implements AutoplayTask {
             }
 
             moveTo(following, following.type.hitSize + unit.type.hitSize / 2f + 40f);
+        }
+
+        private boolean assistBuilding() {
+            if (following == null || !following.activelyBuilding() || !unit.canBuild()) {
+                return false;
+            }
+            BuildPlan plan = following.buildPlan();
+            if (plan == null || TeammateBuildPlans.isOpposing(unit.team, plan)) {
+                return false;
+            }
+            BuildPlan existing = findPlanAt(unit.plans, plan);
+            if (existing == null) {
+                BuildPlan copy = clonePlan(plan);
+                assistedPlans.track(copy);
+                unit.plans.addFirst(copy);
+            } else if (isAssistedPlan(existing) && unit.plans.first() != existing) {
+                unit.plans.remove(existing, true);
+                unit.plans.addFirst(existing);
+            }
+            Position target = plan.tile() != null ? plan.tile()
+                    : tempTarget.set(plan.x * Vars.tilesize, plan.y * Vars.tilesize);
+            float range = Math.min(unit.type.buildRange - 20f, 100f);
+            moveTo(target, Math.max(range - 10f, 20f), 20f);
+            return true;
         }
     }
 }

@@ -204,6 +204,12 @@ public class AutoplayFeature extends Feature {
             disabled.add(taskId);
         }
         disabledTasks.set(disabled);
+        if (!enabled) {
+            AutoplayTask task = taskMap.get(taskId);
+            if (task != null && Vars.player != null) {
+                task.onStop(Vars.player.unit());
+            }
+        }
         syncOrderedTasks();
     }
 
@@ -414,12 +420,19 @@ public class AutoplayFeature extends Feature {
         }
 
         if (currentTask != null && currentTask.getAI().unit() != unit) {
+            currentTask.onStop(currentTask.getAI().unit());
             resetUnitState(unit);
             setCurrentTask(null);
         }
 
+        Seq<AutoplayTask> orderedTasks = tasksSignal.peek();
+        for (int i = 0; i < orderedTasks.size; i++) {
+            orderedTasks.get(i).maintainPlans(unit);
+        }
+
         AutoplayTask nextTask = null;
-        for (AutoplayTask task : tasksSignal.peek()) {
+        for (int i = 0; i < orderedTasks.size; i++) {
+            AutoplayTask task = orderedTasks.get(i);
             if (isTaskEnabled(task.getId()) && task.update(unit)) {
                 nextTask = task;
                 break;
@@ -453,8 +466,11 @@ public class AutoplayFeature extends Feature {
             unit.isShooting(false);
             unit.mineTile = null;
         }
-        if (currentTask != null && currentTask.getAI() != null) {
-            currentTask.getAI().clearTargetPos();
+        if (currentTask != null) {
+            currentTask.onStop(unit);
+            if (currentTask.getAI() != null) {
+                currentTask.getAI().clearTargetPos();
+            }
         }
     }
 

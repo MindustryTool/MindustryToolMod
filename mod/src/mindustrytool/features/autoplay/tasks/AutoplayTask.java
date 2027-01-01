@@ -32,4 +32,10 @@ public interface AutoplayTask {
 
     default void buildSettings(AutoplayFeature feature) {
     }
+
+    default void onStop(@Nullable Unit unit) {
+    }
+
+    default void maintainPlans(Unit unit) {
+    }
 }
