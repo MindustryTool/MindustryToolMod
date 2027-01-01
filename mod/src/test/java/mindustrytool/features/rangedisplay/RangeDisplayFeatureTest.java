@@ -9,13 +9,45 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import arc.Core;
+import arc.Events;
+import arc.Input;
+import arc.graphics.Camera;
+import arc.graphics.Texture;
+import arc.graphics.g2d.Batch;
+import arc.graphics.g2d.TextureAtlas;
+import arc.graphics.g2d.TextureRegion;
 import arc.math.geom.Rect;
+import arc.mock.MockGraphics;
+import arc.mock.MockInput;
 import arc.struct.Seq;
+import arc.util.Nullable;
+import java.lang.reflect.Method;
+import org.junit.jupiter.api.AfterEach;
 import solim.reactive.Effect;
 import mindustry.Vars;
 import mindustry.core.ContentLoader;
+import mindustry.core.Control;
+import mindustry.core.GameState;
+import mindustry.core.GameState.State;
+import mindustry.core.UI;
 import mindustry.core.World;
+import mindustry.entities.bullet.BasicBulletType;
+import mindustry.game.EventType.StateChangeEvent;
+import mindustry.game.EventType.TapEvent;
+import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.game.Rules;
+import mindustry.game.Team;
+import mindustry.game.Teams.TeamData;
+import mindustry.gen.Building;
+import mindustry.gen.Groups;
+import mindustry.gen.Player;
+import mindustry.gen.UnitEntity;
+import mindustry.input.DesktopInput;
+import mindustry.input.PlaceMode;
+import mindustry.type.UnitType;
+import mindustry.type.Weapon;
+import mindustry.ui.fragments.HudFragment;
+import mindustry.world.Block;
 import mindustry.world.Tile;
 import mindustry.world.Tiles;
 import mindustry.world.blocks.defense.BuildTurret;
@@ -35,9 +67,42 @@ import mindustrytool.test.MindustryTestEnv;
 
 class RangeDisplayFeatureTest extends MindustryTestEnv {
 
+    private @Nullable GameState prevState;
+    private @Nullable World prevWorld;
+    private @Nullable Control prevControl;
+    private @Nullable Player prevPlayer;
+    private @Nullable UI prevUi;
+    private @Nullable Camera prevCamera;
+    private @Nullable Batch prevBatch;
+    private @Nullable Input prevInput;
+    private @Nullable TextureAtlas prevAtlas;
+
     @BeforeEach
     void setUp() {
+        prevState = Vars.state;
+        prevWorld = Vars.world;
+        prevControl = Vars.control;
+        prevPlayer = Vars.player;
+        prevUi = Vars.ui;
+        prevCamera = Core.camera;
+        prevBatch = Core.batch;
+        prevInput = Core.input;
+        prevAtlas = Core.atlas;
         Vars.content = new ContentLoader();
+        Groups.init();
+    }
+
+    @AfterEach
+    void tearDown() {
+        Vars.state = prevState;
+        Vars.world = prevWorld;
+        Vars.control = prevControl;
+        Vars.player = prevPlayer;
+        Vars.ui = prevUi;
+        Core.camera = prevCamera;
+        Core.batch = prevBatch;
+        Core.input = prevInput;
+        Core.atlas = prevAtlas;
     }
 
     @Test
@@ -47,6 +112,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         feature.opacityConfig.set(0.35f);
         feature.strokeWidthConfig.set(2.5f);
         feature.hoverOnlyConfig.set(true);
+        feature.clickToToggleConfig.set(true);
         feature.filterTargetAirConfig.set(false);
         feature.filterTargetGroundConfig.set(false);
         feature.onlyWithAmmoConfig.set(true);
@@ -70,6 +136,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         assertEquals(0.35f, feature.opacityConfig.get(), 0.001f);
         assertEquals(2.5f, feature.strokeWidthConfig.get(), 0.001f);
         assertTrue(feature.hoverOnlyConfig.get());
+        assertTrue(feature.clickToToggleConfig.get());
         assertFalse(feature.filterTargetAirConfig.get());
         assertFalse(feature.filterTargetGroundConfig.get());
         assertTrue(feature.onlyWithAmmoConfig.get());
@@ -95,6 +162,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         assertEquals(1.0f, feature.opacityConfig.get(), 0.001f);
         assertEquals(1.0f, feature.strokeWidthConfig.get(), 0.001f);
         assertFalse(feature.hoverOnlyConfig.get());
+        assertFalse(feature.clickToToggleConfig.get());
         assertTrue(feature.filterTargetAirConfig.get());
         assertTrue(feature.filterTargetGroundConfig.get());
         assertFalse(feature.onlyWithAmmoConfig.get());
@@ -279,6 +347,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         assertEquals(1.0f, getCachedFloat(feature, "cachedOpacity"), 0.001f);
         assertEquals(1.0f, getCachedFloat(feature, "cachedStrokeWidth"), 0.001f);
         assertFalse(getCachedBool(feature, "cachedHoverOnly"));
+        assertFalse(getCachedBool(feature, "cachedClickToToggle"));
         assertTrue(getCachedBool(feature, "cachedFilterTargetAir"));
         assertTrue(getCachedBool(feature, "cachedFilterTargetGround"));
         assertFalse(getCachedBool(feature, "cachedOnlyWithAmmo"));
@@ -302,6 +371,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         feature.opacityConfig.set(0.42f);
         feature.strokeWidthConfig.set(2.8f);
         feature.hoverOnlyConfig.set(true);
+        feature.clickToToggleConfig.set(true);
         feature.filterTargetAirConfig.set(false);
         feature.filterTargetGroundConfig.set(false);
         feature.onlyWithAmmoConfig.set(true);
@@ -326,6 +396,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         assertEquals(0.42f, getCachedFloat(feature, "cachedOpacity"), 0.001f);
         assertEquals(2.8f, getCachedFloat(feature, "cachedStrokeWidth"), 0.001f);
         assertTrue(getCachedBool(feature, "cachedHoverOnly"));
+        assertTrue(getCachedBool(feature, "cachedClickToToggle"));
         assertFalse(getCachedBool(feature, "cachedFilterTargetAir"));
         assertFalse(getCachedBool(feature, "cachedFilterTargetGround"));
         assertTrue(getCachedBool(feature, "cachedOnlyWithAmmo"));
@@ -349,6 +420,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         feature.opacityConfig.signal().set(0.88f);
         feature.strokeWidthConfig.signal().set(3.5f);
         feature.hoverOnlyConfig.signal().set(false);
+        feature.clickToToggleConfig.signal().set(false);
         feature.filterTargetAirConfig.signal().set(true);
         feature.filterTargetGroundConfig.signal().set(true);
         feature.onlyWithAmmoConfig.signal().set(false);
@@ -373,6 +445,7 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         assertEquals(0.88f, getCachedFloat(feature, "cachedOpacity"), 0.001f);
         assertEquals(3.5f, getCachedFloat(feature, "cachedStrokeWidth"), 0.001f);
         assertFalse(getCachedBool(feature, "cachedHoverOnly"));
+        assertFalse(getCachedBool(feature, "cachedClickToToggle"));
         assertTrue(getCachedBool(feature, "cachedFilterTargetAir"));
         assertTrue(getCachedBool(feature, "cachedFilterTargetGround"));
         assertFalse(getCachedBool(feature, "cachedOnlyWithAmmo"));
@@ -395,12 +468,14 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
 
         feature.opacityConfig.signal().set(null);
         feature.hoverOnlyConfig.signal().set(null);
+        feature.clickToToggleConfig.signal().set(null);
         feature.filterTargetAirConfig.signal().set(null);
         feature.useTeamColorForSpecialConfig.signal().set(null);
         feature.zoomThresholdConfig.signal().set(null);
         flushEffects();
         assertEquals(1.0f, getCachedFloat(feature, "cachedOpacity"), 0.001f);
         assertFalse(getCachedBool(feature, "cachedHoverOnly"));
+        assertFalse(getCachedBool(feature, "cachedClickToToggle"));
         assertTrue(getCachedBool(feature, "cachedFilterTargetAir"));
         assertFalse(getCachedBool(feature, "cachedUseTeamColorForSpecial"));
         assertEquals(0.5f, getCachedFloat(feature, "cachedZoomThreshold"), 0.001f);
@@ -520,6 +595,301 @@ class RangeDisplayFeatureTest extends MindustryTestEnv {
         int lineCapped = RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, 100000f, 0f);
         assertEquals(lineCapped, RangeDisplayFeature.boundedDashLineDivisions(0f, 0f, Float.POSITIVE_INFINITY, 0f));
         assertEquals(0, RangeDisplayFeature.boundedDashLineDivisions(Float.NaN, 0f, Float.NaN, 0f));
+    }
+
+    @Test
+    void testClickToTogglePinsMultipleBuildingsAndUnitsAndRespectsGuards() throws Exception {
+        preparePlayingState();
+        RangeDisplayFeature feature = new RangeDisplayFeature();
+        feature.setEnabled(true);
+
+        ItemTurret turret = new ItemTurret("pin-turret");
+        Wall wall = new Wall("pin-wall");
+
+        Building turretBuild1 = createBuilding(turret, Team.sharded, 10, 10, true);
+        Building turretBuild2 = createBuilding(turret, Team.crux, 12, 10, true);
+        Building derelictBuild = createBuilding(turret, Team.derelict, 14, 10, true);
+        Building wallBuild = createBuilding(wall, Team.sharded, 16, 10, true);
+
+        UnitEntity rangedUnit = createUnit("pin-ranged-unit", Team.crux, 200f, 200f, 16f, 140f);
+        registerUnit(rangedUnit);
+
+        assertFalse(feature.clickToToggleConfig.get());
+        feature.handleTap(new TapEvent(null, turretBuild1.tile));
+        assertFalse(feature.isBuildingPinned(turretBuild1));
+
+        feature.clickToToggleConfig.set(true);
+        flushEffects();
+
+        feature.handleTap(new TapEvent(null, turretBuild1.tile));
+        feature.handleTap(new TapEvent(null, turretBuild2.tile));
+        feature.handleTap(new TapEvent(null, new Tile(25, 25)));
+        assertTrue(feature.isBuildingPinned(turretBuild1));
+        assertTrue(feature.isBuildingPinned(turretBuild2));
+        assertTrue(feature.isUnitPinned(rangedUnit));
+        assertEquals(2, feature.pinnedBuildingCount());
+        assertEquals(1, feature.pinnedUnitCount());
+
+        feature.handleTap(new TapEvent(null, derelictBuild.tile));
+        feature.handleTap(new TapEvent(null, wallBuild.tile));
+        feature.handleTap(new TapEvent(null, new Tile(30, 30)));
+        assertEquals(2, feature.pinnedBuildingCount());
+        assertEquals(1, feature.pinnedUnitCount());
+
+        DesktopInput desktopInput = (DesktopInput) Vars.control.input;
+        desktopInput.mode = PlaceMode.placing;
+        feature.handleTap(new TapEvent(null, turretBuild1.tile));
+        assertTrue(feature.isBuildingPinned(turretBuild1));
+        desktopInput.mode = PlaceMode.none;
+
+        feature.setEnabled(false);
+        feature.handleTap(new TapEvent(null, turretBuild1.tile));
+        assertTrue(feature.isBuildingPinned(turretBuild1));
+
+        feature.setEnabled(true);
+        feature.handleTap(new TapEvent(null, turretBuild1.tile));
+        assertFalse(feature.isBuildingPinned(turretBuild1));
+        assertTrue(feature.isBuildingPinned(turretBuild2));
+        assertTrue(feature.isUnitPinned(rangedUnit));
+
+        feature.clickToToggleConfig.set(false);
+        flushEffects();
+        assertTrue(feature.isBuildingPinned(turretBuild2));
+        assertTrue(feature.isUnitPinned(rangedUnit));
+
+        feature.clickToToggleConfig.set(true);
+        flushEffects();
+        feature.setEnabled(false);
+        assertTrue(feature.isBuildingPinned(turretBuild2));
+        assertTrue(feature.isUnitPinned(rangedUnit));
+
+        feature.setEnabled(true);
+        Events.fire(new WorldLoadEvent());
+        assertEquals(0, feature.pinnedBuildingCount());
+        assertEquals(0, feature.pinnedUnitCount());
+
+        feature.handleTap(new TapEvent(null, turretBuild2.tile));
+        assertEquals(1, feature.pinnedBuildingCount());
+        Events.fire(new StateChangeEvent(State.playing, State.menu));
+        assertEquals(0, feature.pinnedBuildingCount());
+    }
+
+    @Test
+    void testClickToTogglePrefersRangedUnitOverOverlappingBuilding() throws Exception {
+        preparePlayingState();
+        RangeDisplayFeature feature = new RangeDisplayFeature();
+        feature.setEnabled(true);
+        feature.clickToToggleConfig.set(true);
+        flushEffects();
+
+        ItemTurret turret = new ItemTurret("overlap-turret");
+        Building turretBuild = createBuilding(turret, Team.sharded, 10, 10, true);
+        float wx = turretBuild.tile.worldx();
+        float wy = turretBuild.tile.worldy();
+
+        UnitEntity rangedUnit = createUnit("overlap-ranged", Team.crux, wx, wy, 12f, 120f);
+        UnitEntity unarmedUnit = createUnit("overlap-unarmed", Team.crux, wx, wy, 20f, 0f);
+        registerUnit(unarmedUnit);
+
+        feature.handleTap(new TapEvent(null, turretBuild.tile));
+        assertFalse(feature.isUnitPinned(unarmedUnit));
+        assertTrue(feature.isBuildingPinned(turretBuild));
+
+        registerUnit(rangedUnit);
+        feature.handleTap(new TapEvent(null, turretBuild.tile));
+        assertTrue(feature.isUnitPinned(rangedUnit));
+        assertTrue(feature.isBuildingPinned(turretBuild));
+
+        rangedUnit.team.data().tree().remove(rangedUnit);
+        rangedUnit.set(wx + 24f, wy);
+        rangedUnit.team.data().tree().insert(rangedUnit);
+        feature.handleTap(new TapEvent(null, turretBuild.tile));
+        assertTrue(feature.isUnitPinned(rangedUnit));
+        assertFalse(feature.isBuildingPinned(turretBuild));
+    }
+
+    @Test
+    void testPinnedEntitiesCapEvictsOldest() throws Exception {
+        preparePlayingState();
+        RangeDisplayFeature feature = new RangeDisplayFeature();
+        feature.setEnabled(true);
+        feature.clickToToggleConfig.set(true);
+        flushEffects();
+
+        ItemTurret turret = new ItemTurret("cap-turret");
+        Building first = createBuilding(turret, Team.sharded, 0, 0, true);
+        feature.handleTap(new TapEvent(null, first.tile));
+
+        Building latest = first;
+        for (int i = 1; i <= RangeDisplayFeature.MAX_PINNED_ENTITIES; i++) {
+            latest = createBuilding(turret, Team.sharded, i, 0, true);
+            feature.handleTap(new TapEvent(null, latest.tile));
+        }
+
+        assertEquals(RangeDisplayFeature.MAX_PINNED_ENTITIES, feature.pinnedBuildingCount());
+        assertFalse(feature.isBuildingPinned(first));
+        assertTrue(feature.isBuildingPinned(latest));
+    }
+
+    @Test
+    void testDrawPrunesInvalidPinnedEntitiesAndBypassesVisibilityFilters() throws Exception {
+        preparePlayingState();
+        if (Core.graphics == null) {
+            Core.graphics = new MockGraphics();
+        }
+        Core.input = new MockInput();
+        Core.atlas = TextureAtlas.blankAtlas();
+        Core.camera = new Camera();
+        Core.camera.width = 800f;
+        Core.camera.height = 600f;
+        Core.camera.position.set(80f, 80f);
+        Vars.ui = allocateInstance(UI.class);
+        Vars.ui.hudfrag = allocateInstance(HudFragment.class);
+        Vars.ui.hudfrag.shown = true;
+        int[] drawCalls = { 0 };
+        Core.batch = new Batch() {
+            @Override
+            protected void draw(TextureRegion region, float x, float y, float originX, float originY, float width,
+                    float height, float rotation) {
+                drawCalls[0]++;
+            }
+
+            @Override
+            protected void draw(Texture texture, float[] spriteVertices, int offset, int count) {
+                drawCalls[0]++;
+            }
+
+            @Override
+            protected void flush() {
+            }
+        };
+
+        RangeDisplayFeature feature = new RangeDisplayFeature();
+        feature.setEnabled(true);
+        feature.clickToToggleConfig.set(true);
+        feature.drawTurretRangeAllyConfig.set(false);
+        feature.drawTurretRangeEnemyConfig.set(false);
+        feature.drawUnitRangeAllyConfig.set(false);
+        feature.drawUnitRangeEnemyConfig.set(false);
+        feature.drawUnitRangePlayerConfig.set(false);
+        feature.drawSpawnerRangeConfig.set(false);
+        feature.onlyWithAmmoConfig.set(true);
+        feature.proximityFilterConfig.set(true);
+        feature.proximityRadiusConfig.set(1f);
+        flushEffects();
+
+        ItemTurret turret = new ItemTurret("draw-turret");
+        turret.range = 120f;
+        feature.setBlockEnabled(turret, false);
+        flushEffects();
+
+        Building validBuild = createBuilding(turret, Team.sharded, 10, 10, true);
+        Building deadBuild = createBuilding(turret, Team.sharded, 12, 10, true);
+        UnitEntity validUnit = createUnit("draw-valid-unit", Team.crux, 160f, 80f, 16f, 100f);
+        UnitEntity deadUnit = createUnit("draw-dead-unit", Team.crux, 200f, 80f, 16f, 100f);
+        registerUnit(validUnit);
+        registerUnit(deadUnit);
+
+        feature.handleTap(new TapEvent(null, validBuild.tile));
+        feature.handleTap(new TapEvent(null, deadBuild.tile));
+        feature.handleTap(new TapEvent(null, new Tile(20, 10)));
+        feature.handleTap(new TapEvent(null, new Tile(25, 10)));
+        assertEquals(2, feature.pinnedBuildingCount());
+        assertEquals(2, feature.pinnedUnitCount());
+
+        deadBuild.dead = true;
+        deadUnit.dead = true;
+
+        Method drawMethod = RangeDisplayFeature.class.getDeclaredMethod("draw");
+        drawMethod.setAccessible(true);
+        drawMethod.invoke(feature);
+
+        assertEquals(1, feature.pinnedBuildingCount());
+        assertTrue(feature.isBuildingPinned(validBuild));
+        assertFalse(feature.isBuildingPinned(deadBuild));
+        assertEquals(1, feature.pinnedUnitCount());
+        assertTrue(feature.isUnitPinned(validUnit));
+        assertFalse(feature.isUnitPinned(deadUnit));
+        assertTrue(drawCalls[0] > 0);
+    }
+
+    private void preparePlayingState() throws Exception {
+        Vars.world = new World();
+        Vars.world.tiles = new Tiles(64, 64);
+        Vars.state = new GameState();
+        Vars.state.rules = new Rules();
+        Vars.state.set(State.playing);
+        Vars.control = allocateInstance(Control.class);
+        Vars.control.input = new DesktopInput();
+        Vars.player = allocateInstance(Player.class);
+        Vars.player.team(Team.sharded);
+    }
+
+    private static void registerUnit(UnitEntity unit) {
+        Groups.unit.add(unit);
+        TeamData data = unit.team.data();
+        if (!Vars.state.teams.present.contains(data, true)) {
+            Vars.state.teams.present.add(data);
+        }
+        data.tree().insert(unit);
+    }
+
+    private static Building createBuilding(Block block, Team team, int tx, int ty, boolean added) throws Exception {
+        Tile tile = new Tile(tx, ty);
+        Building build = Building.create();
+        build.block = block;
+        build.team = team;
+        build.tile = tile;
+        build.x = tile.worldx();
+        build.y = tile.worldy();
+        build.health = 100f;
+        build.maxHealth = 100f;
+        build.dead = false;
+        setBooleanField(Building.class, build, "added", added);
+        tile.build = build;
+        return build;
+    }
+
+    private static UnitEntity createUnit(String name, Team team, float x, float y, float hitSize, float weaponRange)
+            throws Exception {
+        UnitType type = Vars.content.unit(name);
+        if (type == null) {
+            type = new UnitType(name);
+        }
+        type.hitSize = hitSize;
+        type.maxRange = weaponRange;
+        if (weaponRange > 0f) {
+            Weapon weapon = new Weapon(name + "-weapon");
+            weapon.bullet = new BasicBulletType();
+            weapon.bullet.lifetime = weaponRange / weapon.bullet.speed;
+            type.weapons.add(weapon);
+        }
+        UnitEntity unit = UnitEntity.create();
+        unit.type = type;
+        unit.team = team;
+        unit.x = x;
+        unit.y = y;
+        unit.hitSize = hitSize;
+        setBooleanField(UnitEntity.class, unit, "added", true);
+        unit.dead = false;
+        unit.health = 100f;
+        unit.maxHealth = 100f;
+        return unit;
+    }
+
+    private static void setBooleanField(Class<?> owner, Object target, String name, boolean value) throws Exception {
+        Field field = owner.getDeclaredField(name);
+        field.setAccessible(true);
+        field.setBoolean(target, value);
+    }
+
+    private static <T> T allocateInstance(Class<T> type) throws Exception {
+        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+        Field field = unsafeClass.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        Object unsafe = field.get(null);
+        Method allocate = unsafeClass.getMethod("allocateInstance", Class.class);
+        return type.cast(allocate.invoke(unsafe, type));
     }
 
     private static float getCachedFloat(RangeDisplayFeature feature, String fieldName) throws Exception {

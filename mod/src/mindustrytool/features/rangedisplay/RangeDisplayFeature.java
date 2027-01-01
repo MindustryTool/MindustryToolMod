@@ -9,6 +9,7 @@ import arc.graphics.Color;
 import arc.graphics.g2d.Draw;
 import arc.graphics.g2d.Lines;
 import arc.input.KeyCode;
+import arc.math.Mathf;
 import arc.math.geom.Rect;
 import arc.math.geom.Vec2;
 import arc.struct.ObjectMap;
@@ -17,14 +18,22 @@ import arc.struct.Seq;
 import arc.util.Nullable;
 import java.util.BitSet;
 import mindustry.Vars;
+import mindustry.core.GameState.State;
 import mindustry.entities.Units;
+import mindustry.game.EventType.StateChangeEvent;
+import mindustry.game.EventType.TapEvent;
 import mindustry.game.EventType.Trigger;
+import mindustry.game.EventType.WorldLoadEvent;
 import mindustry.game.Team;
 import mindustry.gen.Building;
 import mindustry.gen.Groups;
 import mindustry.gen.Unit;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
+import mindustry.input.DesktopInput;
+import mindustry.input.InputHandler;
+import mindustry.input.MobileInput;
+import mindustry.input.PlaceMode;
 import mindustry.world.Block;
 import mindustry.world.Tile;
 import mindustry.world.blocks.defense.BuildTurret;
@@ -62,6 +71,9 @@ public class RangeDisplayFeature extends Feature {
     private static final int MAX_CIRCLE_SIDES = 512;
     private static final int MAX_DASH_CIRCLE_SIDES = 256;
     private static final int MAX_DASH_LINE_DIVISIONS = 512;
+    static final int MAX_PINNED_ENTITIES = 128;
+    private static final float UNIT_TAP_MARGIN = 8f;
+    private static final float UNIT_TAP_SEARCH_RADIUS = 64f;
 
     private static final Vec2 dashCircleScratch = new Vec2();
 
@@ -69,6 +81,7 @@ public class RangeDisplayFeature extends Feature {
     public final ConfigValue<Float> opacityConfig;
     public final ConfigValue<Float> strokeWidthConfig;
     public final ConfigValue<Boolean> hoverOnlyConfig;
+    public final ConfigValue<Boolean> clickToToggleConfig;
     public final ConfigValue<Boolean> filterTargetAirConfig;
     public final ConfigValue<Boolean> filterTargetGroundConfig;
     public final ConfigValue<Boolean> onlyWithAmmoConfig;
@@ -113,13 +126,17 @@ public class RangeDisplayFeature extends Feature {
     private @Nullable RangeDisplaySettingsDialog settingsDialog;
 
     private static final Boolf<Unit> ANY_UNIT = u -> true;
+    private static final Boolf<Unit> RANGE_UNIT_PREDICATE = u -> u != null && u.isValid() && u.range() > 0f;
 
     private @Nullable BitSet blockEnabled;
     private final ObjectMap<String, Signal<Boolean>> blockSignals = new ObjectMap<>();
+    private final Seq<Building> pinnedBuildings = new Seq<>();
+    private final Seq<Unit> pinnedUnits = new Seq<>();
 
     private float cachedOpacity = 1.0f;
     private float cachedStrokeWidth = 1.0f;
     private boolean cachedHoverOnly = false;
+    private boolean cachedClickToToggle = false;
     private boolean cachedFilterTargetAir = true;
     private boolean cachedFilterTargetGround = true;
     private boolean cachedOnlyWithAmmo = false;
@@ -143,6 +160,7 @@ public class RangeDisplayFeature extends Feature {
     private float frameOpacity = 1.0f;
     private float frameStrokeWidth = 1.0f;
     private boolean frameHoverOnly = false;
+    private boolean frameClickToToggle = false;
     private boolean frameFilterTargetAir = true;
     private boolean frameFilterTargetGround = true;
     private boolean frameOnlyWithAmmo = false;
@@ -181,6 +199,7 @@ public class RangeDisplayFeature extends Feature {
         opacityConfig = config.floatValue("opacity", 1.0f);
         strokeWidthConfig = config.floatValue("stroke-width", 1.0f);
         hoverOnlyConfig = config.boolValue("hover-only", false);
+        clickToToggleConfig = config.boolValue("click-to-toggle", false);
         filterTargetAirConfig = config.boolValue("filter-target-air", true);
         filterTargetGroundConfig = config.boolValue("filter-target-ground", true);
         onlyWithAmmoConfig = config.boolValue("only-with-ammo", false);
@@ -204,6 +223,7 @@ public class RangeDisplayFeature extends Feature {
         Effect.of(opacityConfig.signal(), v -> cachedOpacity = v != null ? v : 1.0f);
         Effect.of(strokeWidthConfig.signal(), v -> cachedStrokeWidth = v != null ? v : 1.0f);
         Effect.of(hoverOnlyConfig.signal(), v -> cachedHoverOnly = v != null ? v : false);
+        Effect.of(clickToToggleConfig.signal(), v -> cachedClickToToggle = v != null ? v : false);
         Effect.of(filterTargetAirConfig.signal(), v -> cachedFilterTargetAir = v != null ? v : true);
         Effect.of(filterTargetGroundConfig.signal(), v -> cachedFilterTargetGround = v != null ? v : true);
         Effect.of(onlyWithAmmoConfig.signal(), v -> cachedOnlyWithAmmo = v != null ? v : false);
@@ -229,6 +249,9 @@ public class RangeDisplayFeature extends Feature {
         bindToggle("rangedisplay", KeyCode.unset);
         bindDialog("rangedisplaysettings", KeyCode.unset, getSettingDialog(), false);
 
+        Events.on(TapEvent.class, this::handleTap);
+        Events.on(WorldLoadEvent.class, this::handleWorldLoad);
+        Events.on(StateChangeEvent.class, this::handleStateChange);
         Events.run(Trigger.draw, this::draw);
     }
 
@@ -239,6 +262,8 @@ public class RangeDisplayFeature extends Feature {
         cachedStrokeWidth = sw != null ? sw : 1.0f;
         Boolean ho = hoverOnlyConfig.get();
         cachedHoverOnly = ho != null ? ho : false;
+        Boolean ctt = clickToToggleConfig.get();
+        cachedClickToToggle = ctt != null ? ctt : false;
         Boolean fta = filterTargetAirConfig.get();
         cachedFilterTargetAir = fta != null ? fta : true;
         Boolean ftg = filterTargetGroundConfig.get();
@@ -425,6 +450,7 @@ public class RangeDisplayFeature extends Feature {
         opacityConfig.reset();
         strokeWidthConfig.reset();
         hoverOnlyConfig.reset();
+        clickToToggleConfig.reset();
         filterTargetAirConfig.reset();
         filterTargetGroundConfig.reset();
         onlyWithAmmoConfig.reset();
@@ -465,6 +491,115 @@ public class RangeDisplayFeature extends Feature {
         return () -> settingsDialog != null ? settingsDialog : (settingsDialog = new RangeDisplaySettingsDialog(this));
     }
 
+    public boolean isBuildingPinned(@Nullable Building building) {
+        return building != null && pinnedBuildings.contains(building, true);
+    }
+
+    public boolean isUnitPinned(@Nullable Unit unit) {
+        return unit != null && pinnedUnits.contains(unit, true);
+    }
+
+    public int pinnedBuildingCount() {
+        return pinnedBuildings.size;
+    }
+
+    public int pinnedUnitCount() {
+        return pinnedUnits.size;
+    }
+
+    public void clearPinnedEntities() {
+        pinnedBuildings.clear();
+        pinnedUnits.clear();
+    }
+
+    void handleTap(@Nullable TapEvent event) {
+        if (!isEnabled() || !cachedClickToToggle || Vars.state == null || !Vars.state.isGame()) {
+            return;
+        }
+        if (isPlacingInput() || event == null || event.tile == null) {
+            return;
+        }
+        float wx = event.tile.worldx();
+        float wy = event.tile.worldy();
+        Unit hitUnit = findTappableUnit(wx, wy);
+        if (hitUnit != null) {
+            togglePinnedUnit(hitUnit);
+            return;
+        }
+        Building building = event.tile.build;
+        if (building != null && RANGE_BUILDING_PREDICATE.get(building)) {
+            togglePinnedBuilding(building);
+        }
+    }
+
+    private void handleWorldLoad(@Nullable WorldLoadEvent event) {
+        clearPinnedEntities();
+    }
+
+    private void handleStateChange(@Nullable StateChangeEvent event) {
+        if (event != null && event.to == State.menu) {
+            clearPinnedEntities();
+        }
+    }
+
+    private @Nullable Unit findTappableUnit(float wx, float wy) {
+        if (Groups.unit == null) {
+            return null;
+        }
+        return Units.closest(null, wx, wy, UNIT_TAP_SEARCH_RADIUS,
+                u -> RANGE_UNIT_PREDICATE.get(u)
+                        && Mathf.within(wx, wy, u.x, u.y, u.hitSize * 0.5f + UNIT_TAP_MARGIN));
+    }
+
+    private void togglePinnedBuilding(Building building) {
+        int index = pinnedBuildings.indexOf(building, true);
+        if (index >= 0) {
+            pinnedBuildings.remove(index);
+            return;
+        }
+        if (pinnedBuildings.size >= MAX_PINNED_ENTITIES) {
+            pinnedBuildings.remove(0);
+        }
+        pinnedBuildings.add(building);
+    }
+
+    private void togglePinnedUnit(Unit unit) {
+        int index = pinnedUnits.indexOf(unit, true);
+        if (index >= 0) {
+            pinnedUnits.remove(index);
+            return;
+        }
+        if (pinnedUnits.size >= MAX_PINNED_ENTITIES) {
+            pinnedUnits.remove(0);
+        }
+        pinnedUnits.add(unit);
+    }
+
+    private static boolean isPinnedBuildingValid(@Nullable Building build) {
+        return build != null && build.isValid() && build.team != Team.derelict && build.block != null
+                && (build.tile == null || build.tile.build == build);
+    }
+
+    private boolean isPlacingInput() {
+        if (Vars.control == null || Vars.control.input == null) {
+            return false;
+        }
+        InputHandler input = Vars.control.input;
+        if (input.isPlacing() || input.isUsingSchematic()) {
+            return true;
+        }
+        if (input instanceof MobileInput) {
+            MobileInput mobile = (MobileInput) input;
+            return mobile.lineMode || mobile.selecting || mobile.schematicMode
+                    || (mobile.mode != null && mobile.mode != PlaceMode.none);
+        }
+        if (input instanceof DesktopInput) {
+            PlaceMode mode = ((DesktopInput) input).mode;
+            return mode != null && mode != PlaceMode.none;
+        }
+        return false;
+    }
+
     private void draw() {
         if (!isEnabled() || Vars.state == null || !Vars.state.isGame() || Vars.ui == null
                 || Vars.ui.hudfrag == null || !Vars.ui.hudfrag.shown || Core.camera == null) {
@@ -486,6 +621,7 @@ public class RangeDisplayFeature extends Feature {
         frameOpacity = cachedOpacity;
         frameStrokeWidth = cachedStrokeWidth;
         frameHoverOnly = cachedHoverOnly;
+        frameClickToToggle = cachedClickToToggle;
         frameFilterTargetAir = cachedFilterTargetAir;
         frameFilterTargetGround = cachedFilterTargetGround;
         frameOnlyWithAmmo = cachedOnlyWithAmmo;
@@ -541,21 +677,55 @@ public class RangeDisplayFeature extends Feature {
             }
         }
 
-        if (frameHoverOnly) {
+        if (frameClickToToggle) {
+            for (int i = pinnedBuildings.size - 1; i >= 0; i--) {
+                Building build = pinnedBuildings.get(i);
+                if (!isPinnedBuildingValid(build)) {
+                    pinnedBuildings.remove(i);
+                    continue;
+                }
+                drawBuildingRange(build, true);
+            }
+
+            for (int i = pinnedUnits.size - 1; i >= 0; i--) {
+                Unit unit = pinnedUnits.get(i);
+                if (unit == null || !unit.isValid()) {
+                    pinnedUnits.remove(i);
+                    continue;
+                }
+                drawUnitRange(unit, true);
+            }
+
+            if (frameHoverOnly) {
+                Building hoveredBuilding = Vars.world != null
+                        ? Vars.world.buildWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY())
+                        : null;
+                if (hoveredBuilding != null && RANGE_BUILDING_PREDICATE.get(hoveredBuilding)
+                        && !pinnedBuildings.contains(hoveredBuilding, true)) {
+                    drawBuildingRange(hoveredBuilding, false);
+                }
+
+                Unit hoveredUnit = Units.closest(null, Core.input.mouseWorldX(), Core.input.mouseWorldY(), 32f,
+                        ANY_UNIT);
+                if (hoveredUnit != null && !pinnedUnits.contains(hoveredUnit, true)) {
+                    drawUnitRange(hoveredUnit, false);
+                }
+            }
+        } else if (frameHoverOnly) {
             Building hoveredBuilding = Vars.world != null
                     ? Vars.world.buildWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY())
                     : null;
             if (hoveredBuilding != null && RANGE_BUILDING_PREDICATE.get(hoveredBuilding)) {
-                drawBuildingRange(hoveredBuilding);
+                drawBuildingRange(hoveredBuilding, false);
             }
 
             if (frameDrawUnitRangePlayer && Vars.player != null && Vars.player.unit() != null) {
-                drawUnitRange(Vars.player.unit());
+                drawUnitRange(Vars.player.unit(), false);
             }
 
             Unit hoveredUnit = Units.closest(null, Core.input.mouseWorldX(), Core.input.mouseWorldY(), 32f, ANY_UNIT);
             if (hoveredUnit != null && (Vars.player == null || hoveredUnit != Vars.player.unit())) {
-                drawUnitRange(hoveredUnit);
+                drawUnitRange(hoveredUnit, false);
             }
         } else {
 
@@ -585,27 +755,33 @@ public class RangeDisplayFeature extends Feature {
     }
 
     private void drawUnitRange(Unit unit) {
+        drawUnitRange(unit, false);
+    }
+
+    private void drawUnitRange(Unit unit, boolean bypassFilters) {
         if (!unit.isValid()) {
             return;
         }
 
-        boolean isPlayer = Vars.player != null && unit == Vars.player.unit();
-        if (isPlayer) {
-            if (!frameDrawUnitRangePlayer) {
-                return;
-            }
-        } else {
-            if (frameProximityFilter) {
-                float dx = unit.x - frameProximityX;
-                float dy = unit.y - frameProximityY;
-                if (dx * dx + dy * dy > frameProximityDistSq) {
+        if (!bypassFilters) {
+            boolean isPlayer = Vars.player != null && unit == Vars.player.unit();
+            if (isPlayer) {
+                if (!frameDrawUnitRangePlayer) {
                     return;
                 }
-            }
+            } else {
+                if (frameProximityFilter) {
+                    float dx = unit.x - frameProximityX;
+                    float dy = unit.y - frameProximityY;
+                    if (dx * dx + dy * dy > frameProximityDistSq) {
+                        return;
+                    }
+                }
 
-            boolean isAlly = framePlayerTeam != null && unit.team == framePlayerTeam;
-            if (isAlly ? !frameDrawUnitRangeAlly : !frameDrawUnitRangeEnemy) {
-                return;
+                boolean isAlly = framePlayerTeam != null && unit.team == framePlayerTeam;
+                if (isAlly ? !frameDrawUnitRangeAlly : !frameDrawUnitRangeEnemy) {
+                    return;
+                }
             }
         }
 
@@ -658,11 +834,11 @@ public class RangeDisplayFeature extends Feature {
     }
 
     private void drawBuildingRange(Building build) {
-        if (build == null || !build.isValid() || build.team == Team.derelict || build.block == null) {
-            return;
-        }
+        drawBuildingRange(build, false);
+    }
 
-        if (blockEnabled != null && build.block.id >= 0 && !blockEnabled.get(build.block.id)) {
+    private void drawBuildingRange(Building build, boolean bypassFilters) {
+        if (build == null || !build.isValid() || build.team == Team.derelict || build.block == null) {
             return;
         }
 
@@ -671,10 +847,18 @@ public class RangeDisplayFeature extends Feature {
         }
 
         Block block = build.block;
-        if (isOverdriveBlock(block) && !frameDrawOverdriveRange
-                || isMenderBlock(block) && !frameDrawMenderRange
-                || isPointDefenseBlock(block) && !frameDrawPointDefenseRange) {
-            return;
+        boolean isTurret = isTurretBlock(block);
+
+        if (!bypassFilters) {
+            if (blockEnabled != null && block.id >= 0 && !blockEnabled.get(block.id)) {
+                return;
+            }
+
+            if (isOverdriveBlock(block) && !frameDrawOverdriveRange
+                    || isMenderBlock(block) && !frameDrawMenderRange
+                    || isPointDefenseBlock(block) && !frameDrawPointDefenseRange) {
+                return;
+            }
         }
 
         float maxRange = estimateMaxRange(build);
@@ -683,38 +867,39 @@ public class RangeDisplayFeature extends Feature {
             return;
         }
 
-        if (frameProximityFilter) {
-            float dx = build.x - frameProximityX;
-            float dy = build.y - frameProximityY;
-            if (dx * dx + dy * dy > frameProximityDistSq) {
-                return;
-            }
-        }
-
-        boolean isTurret = isTurretBlock(build.block);
-        boolean isAlly = framePlayerTeam != null && build.team == framePlayerTeam;
-
-        if (isTurret) {
-            if (isAlly ? !frameDrawTurretRangeAlly : !frameDrawTurretRangeEnemy) {
-                return;
-            }
-
-            if (build.block instanceof Turret) {
-                Turret t = (Turret) build.block;
-                boolean canHitAir = t.targetAir && frameFilterTargetAir;
-                boolean canHitGround = t.targetGround && frameFilterTargetGround;
-                if (!canHitAir && !canHitGround) {
+        if (!bypassFilters) {
+            if (frameProximityFilter) {
+                float dx = build.x - frameProximityX;
+                float dy = build.y - frameProximityY;
+                if (dx * dx + dy * dy > frameProximityDistSq) {
                     return;
                 }
             }
 
-            boolean hasAmmo = !(build instanceof TurretBuild) || ((TurretBuild) build).hasAmmo();
-            if (frameOnlyWithAmmo && !hasAmmo) {
-                return;
-            }
-        } else {
-            if (isAlly ? !frameDrawBlockRangeAlly : !frameDrawBlockRangeEnemy) {
-                return;
+            boolean isAlly = framePlayerTeam != null && build.team == framePlayerTeam;
+
+            if (isTurret) {
+                if (isAlly ? !frameDrawTurretRangeAlly : !frameDrawTurretRangeEnemy) {
+                    return;
+                }
+
+                if (block instanceof Turret) {
+                    Turret t = (Turret) block;
+                    boolean canHitAir = t.targetAir && frameFilterTargetAir;
+                    boolean canHitGround = t.targetGround && frameFilterTargetGround;
+                    if (!canHitAir && !canHitGround) {
+                        return;
+                    }
+                }
+
+                boolean hasAmmo = !(build instanceof TurretBuild) || ((TurretBuild) build).hasAmmo();
+                if (frameOnlyWithAmmo && !hasAmmo) {
+                    return;
+                }
+            } else {
+                if (isAlly ? !frameDrawBlockRangeAlly : !frameDrawBlockRangeEnemy) {
+                    return;
+                }
             }
         }
 

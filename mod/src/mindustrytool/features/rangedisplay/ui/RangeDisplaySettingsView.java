@@ -99,6 +99,9 @@ public class RangeDisplaySettingsView extends Component {
                     switchToggle(Core.bundle.get("feature.range-display.settings.hover-only"),
                             feature.hoverOnlyConfig.signal()).props(growX());
 
+                    switchToggle(Core.bundle.get("feature.range-display.settings.click-to-toggle"),
+                            feature.clickToToggleConfig.signal()).props(growX());
+
                     switchToggle(Core.bundle.get("feature.range-display.settings.dashed"),
                             feature.dashedConfig.signal()).props(growX());
                 });
