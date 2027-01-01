@@ -8,7 +8,6 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -248,7 +247,7 @@ public final class AiModelDiscovery {
             }
         }
         List<ModelInfo> sorted = new ArrayList<>(unique.values());
-        Collections.sort(sorted, Comparator.comparing(m -> m.id.toLowerCase(Locale.ROOT)));
+        Collections.sort(sorted, (a, b) -> a.id.toLowerCase(Locale.ROOT).compareTo(b.id.toLowerCase(Locale.ROOT)));
         return sorted;
     }
 
