@@ -9,7 +9,7 @@ import mindustry.Vars;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
-import mindustrytool.input.ModMobileInput;
+import mindustrytool.input.ModInputManager;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
 import solim.overlay.SolimDialog;
@@ -66,9 +66,7 @@ public class JoystickFeature extends Feature {
     }
 
     public void cancelPanDelay() {
-        if (Vars.control != null && Vars.control.input instanceof ModMobileInput) {
-            ((ModMobileInput) Vars.control.input).cancelPanDelay();
-        }
+        ModInputManager.cancelPanDelay();
     }
 
     private void mountHud() {

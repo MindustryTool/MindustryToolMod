@@ -42,7 +42,8 @@ import mindustrytool.components.FileIcon;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
-import mindustrytool.input.ModMobileInput;
+import mindustry.input.MobileInput;
+import mindustrytool.input.ModInputManager;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
 import solim.overlay.SolimDialog;
@@ -285,8 +286,8 @@ public class GriefAlertFeature extends Feature {
         if (input instanceof DesktopInput) {
             ((DesktopInput) input).panning = true;
         }
-        if (input instanceof ModMobileInput) {
-            ((ModMobileInput) input).cancelPanDelay();
+        if (input instanceof MobileInput) {
+            ModInputManager.cancelPanDelay();
         }
     }
 
