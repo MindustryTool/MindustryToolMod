@@ -3,9 +3,11 @@ package mindustrytool.features.web;
 import arc.Core;
 import arc.scene.style.Drawable;
 import arc.struct.Seq;
+import arc.util.Nullable;
 import lombok.Getter;
 import mindustry.gen.Icon;
 import mindustrytool.Config;
+import mindustrytool.features.bulkimport.BulkImportDialog;
 
 @Getter
 public class WebFeature {
@@ -14,13 +16,24 @@ public class WebFeature {
     private final String descriptionKey;
     private final String url;
     private final Drawable icon;
+    private final @Nullable Runnable action;
 
     public WebFeature(String id, String nameKey, String descriptionKey, String url, Drawable icon) {
+        this(id, nameKey, descriptionKey, url, icon, null);
+    }
+
+    public WebFeature(String id, String nameKey, String descriptionKey, String url, Drawable icon,
+            @Nullable Runnable action) {
         this.id = id;
         this.nameKey = nameKey;
         this.descriptionKey = descriptionKey;
         this.url = url;
         this.icon = icon;
+        this.action = action;
+    }
+
+    public boolean isLocalTool() {
+        return action != null;
     }
 
     public String getName() {
@@ -79,5 +92,19 @@ public class WebFeature {
                     "web-feature.free-mindustry-server.name",
                     "web-feature.free-mindustry-server.description",
                     Config.WEB_URL + "/@me/servers",
-                    Icon.host));
+                    Icon.host),
+            new WebFeature(
+                    "bulk-import-schematics",
+                    "bulk-import.schematics.title",
+                    "bulk-import.schematics.description",
+                    "",
+                    Icon.paste,
+                    BulkImportDialog::showSchematics),
+            new WebFeature(
+                    "bulk-import-maps",
+                    "bulk-import.maps.title",
+                    "bulk-import.maps.description",
+                    "",
+                    Icon.map,
+                    BulkImportDialog::showMaps));
 }

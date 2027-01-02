@@ -23,6 +23,7 @@ import mindustry.Vars;
 import mindustry.world.blocks.defense.BuildTurret;
 import mindustry.world.blocks.defense.turrets.ItemTurret;
 import mindustry.world.blocks.defense.turrets.ItemTurret.ItemTurretBuild;
+import mindustry.world.meta.BuildVisibility;
 import mindustrytool.features.FeatureKeybind;
 import mindustrytool.features.visualizer.VisualizerFeature.BridgeFlowState;
 import mindustrytool.test.MindustryTestEnv;
@@ -130,11 +131,16 @@ class VisualizerFeatureTest extends MindustryTestEnv {
     void testTurretFilterLogic() {
         VisualizerFeature feature = new VisualizerFeature();
         ItemTurret duo = new ItemTurret("vis-test-duo");
+        duo.buildVisibility = BuildVisibility.shown;
         ItemTurret lancer = new ItemTurret("vis-test-lancer");
+        lancer.buildVisibility = BuildVisibility.shown;
+        ItemTurret hiddenTurret = new ItemTurret("vis-test-hidden");
+        hiddenTurret.buildVisibility = BuildVisibility.hidden;
         BuildTurret buildTower = new BuildTurret("vis-test-build-tower");
 
         assertTrue(feature.isTurretBlock(duo));
         assertTrue(feature.isTurretBlock(lancer));
+        assertTrue(feature.isTurretBlock(hiddenTurret));
         assertFalse(feature.isTurretBlock(buildTower));
 
         feature.rebuildBitSet();
@@ -157,6 +163,7 @@ class VisualizerFeatureTest extends MindustryTestEnv {
         flushEffects();
         assertFalse(feature.isTurretEnabled(duo));
         assertFalse(feature.isTurretEnabled(lancer));
+        assertTrue(feature.isTurretEnabled(hiddenTurret));
 
         feature.setAllTurretsEnabled(true);
         flushEffects();

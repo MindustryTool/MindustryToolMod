@@ -13,11 +13,13 @@ import mindustry.gen.Icon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureManager;
 import mindustrytool.features.FeatureMetadata;
+import mindustrytool.features.settings.ModSettings;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
 import solim.config.OrderedSeqPersister;
 import solim.overlay.SolimDialog;
 import solim.reactive.Readable;
+import solim.reactive.Signal;
 
 
 public class DisplayGroupFeature extends Feature {
@@ -62,6 +64,10 @@ public class DisplayGroupFeature extends Feature {
     }
 
     public List<Feature> orderedFeatures(@Nullable Seq<String> order) {
+        return orderedFeatures(order, FeatureManager.isNoAi());
+    }
+
+    public List<Feature> orderedFeatures(@Nullable Seq<String> order, boolean noAi) {
         List<Feature> result = new ArrayList<>();
         if (order == null) {
             return result;
@@ -69,7 +75,7 @@ public class DisplayGroupFeature extends Feature {
         Seq<Feature> candidates = displayCandidates();
         for (String id : order) {
             Feature found = candidates.find(f -> f.getMetadata().getId().equals(id));
-            if (found != null && !result.contains(found)) {
+            if (found != null && !FeatureManager.isHidden(found, noAi) && !result.contains(found)) {
                 result.add(found);
             }
         }
@@ -90,16 +96,27 @@ public class DisplayGroupFeature extends Feature {
     }
 
     public Readable<List<Feature>> orderedFeaturesSignal() {
-        return displayOrderConfig.signal().map(
-                stored -> orderedFeatures(normalizeDisplayOrder(displayCandidates(), stored)));
+        return Signal.computed(() -> {
+            Seq<String> order = displayOrderConfig.signal().get();
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            return orderedFeatures(normalizeDisplayOrder(displayCandidates(), order), noAi);
+        });
     }
 
     public List<Feature> computeVisibleItems(
             @Nullable Seq<String> order,
             @Nullable Set<String> hidden,
             @Nullable Set<String> shown) {
+        return computeVisibleItems(order, hidden, shown, FeatureManager.isNoAi());
+    }
+
+    public List<Feature> computeVisibleItems(
+            @Nullable Seq<String> order,
+            @Nullable Set<String> hidden,
+            @Nullable Set<String> shown,
+            boolean noAi) {
         List<Feature> list = new ArrayList<>();
-        for (Feature f : orderedFeatures(order)) {
+        for (Feature f : orderedFeatures(order, noAi)) {
             String id = f.getMetadata().getId();
             boolean isHidden = hidden != null && hidden.contains(id);
             boolean isShown = shown != null && shown.contains(id);

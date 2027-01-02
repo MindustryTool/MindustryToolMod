@@ -45,6 +45,14 @@
 2. Install the mod into your Mindustry game directory.
 3. Launch the game and access all features directly from the in-game menus.
 
+## **Development:**
+
+Enable the repository's Git hooks to automatically bump the patch version in `mod.hjson` on every commit to `dev` or `main`:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ## **Join the Community:**
 
 - **Discord:** [Mindustry Tool](https://discord.gg/YGuBQ3g9fQ)

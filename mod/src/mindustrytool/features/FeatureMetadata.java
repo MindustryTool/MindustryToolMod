@@ -18,6 +18,7 @@ public class FeatureMetadata {
     private final boolean quickAccessByDefault;
     private final boolean development;
     private final boolean displayGroup;
+    private final boolean ai;
     private final Optional<KeyBind> keybind;
     private final List<FeatureCredit> credits;
 
@@ -29,6 +30,7 @@ public class FeatureMetadata {
             boolean quickAccessByDefault,
             boolean development,
             boolean displayGroup,
+            boolean ai,
             @Nullable KeyBind keybind,
             List<FeatureCredit> credits) {
         this.id = id;
@@ -38,6 +40,7 @@ public class FeatureMetadata {
         this.quickAccessByDefault = quickAccessByDefault;
         this.development = development;
         this.displayGroup = displayGroup;
+        this.ai = ai;
         this.keybind = Optional.ofNullable(keybind);
         this.credits = Collections.unmodifiableList(new ArrayList<>(credits));
     }
@@ -65,6 +68,7 @@ public class FeatureMetadata {
         private boolean quickAccessByDefault = false;
         private boolean development = false;
         private boolean displayGroup = false;
+        private boolean ai = false;
         private @Nullable KeyBind keybind = null;
         private final List<FeatureCredit> credits = new ArrayList<>();
 
@@ -107,6 +111,11 @@ public class FeatureMetadata {
             return this;
         }
 
+        public Builder ai(boolean ai) {
+            this.ai = ai;
+            return this;
+        }
+
         public Builder keybind(KeyBind keybind) {
             this.keybind = keybind;
             return this;
@@ -126,7 +135,7 @@ public class FeatureMetadata {
             }
 
             return new FeatureMetadata(id, icon, order, enabledByDefault, quickAccessByDefault, development, displayGroup,
-                    keybind, credits);
+                    ai, keybind, credits);
         }
     }
 }

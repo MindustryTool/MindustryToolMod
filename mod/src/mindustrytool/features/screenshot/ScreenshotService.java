@@ -12,6 +12,8 @@ import arc.util.Nullable;
 import arc.util.ScreenUtils;
 import arc.util.Threads;
 import java.io.ByteArrayOutputStream;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import mindustry.game.EventType.Trigger;
 
 public class ScreenshotService {
@@ -19,6 +21,7 @@ public class ScreenshotService {
     private static final long CAPTURE_COOLDOWN_MILLIS = 500L;
     private static @Nullable ScreenshotService instance;
 
+    private final List<Runnable> beforeUiCapture = new CopyOnWriteArrayList<>();
     private volatile boolean pendingWithoutUi;
     private volatile boolean pendingWithUi;
     private volatile @Nullable Fi pendingDirectory;
@@ -37,7 +40,13 @@ public class ScreenshotService {
 
     public ScreenshotService() {
         Events.run(Trigger.uiDrawBegin, this::onUiDrawBegin);
-        Events.run(Trigger.postDraw, this::onPostDraw);
+        Events.run(Trigger.uiDrawEnd, this::onUiDrawEnd);
+    }
+
+    public void addBeforeUiCapture(Runnable hook) {
+        if (!beforeUiCapture.contains(hook)) {
+            beforeUiCapture.add(hook);
+        }
     }
 
     public boolean capture(@Nullable Fi directory, @Nullable String filename, boolean includeUi,
@@ -78,9 +87,12 @@ public class ScreenshotService {
         grabPending();
     }
 
-    private void onPostDraw() {
+    private void onUiDrawEnd() {
         if (!pendingWithUi) {
             return;
+        }
+        for (int i = 0; i < beforeUiCapture.size(); i++) {
+            beforeUiCapture.get(i).run();
         }
         pendingWithUi = false;
         grabPending();

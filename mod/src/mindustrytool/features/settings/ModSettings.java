@@ -22,6 +22,7 @@ public final class ModSettings {
             Collections.emptySet());
     public static final ConfigValue<Boolean> betaParticipate = GROUP.boolValue("betaParticipate", false);
     public static final ConfigValue<Boolean> sharePresence = GROUP.boolValue("share-presence", true);
+    public static final ConfigValue<Boolean> noAi = GROUP.boolValue("no-ai", false);
     public static final ConfigValue<Float> universalScale = GROUP.floatValue("universal-scale",
             Vars.mobile ? 0.8f : 1.0f);
 

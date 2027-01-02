@@ -469,7 +469,7 @@ public class MapRulesView extends Component {
         column().props(growX(), gap(unit(2))).children(() -> {
             text(t("feature.map-rules.section.bans")).props(color(Color.white), left());
             text(t("feature.map-rules.bans.blocks")).props(color(Color.lightGray), left());
-            banGrid("feature.map-rules.bans.none-blocks", Vars.content.blocks(), rules.bannedBlocks,
+            banGrid("feature.map-rules.bans.none-blocks", Vars.content.blocks().select(Block::canBeBuilt), rules.bannedBlocks,
                     block -> toggleBan(block, r -> r.bannedBlocks, "bannedBlocks", "block"),
                     block -> block.uiIcon, q);
             text(t("feature.map-rules.bans.units")).props(color(Color.lightGray), left());
@@ -485,7 +485,7 @@ public class MapRulesView extends Component {
         }
         try {
             for (Block block : Vars.content.blocks()) {
-                if (block != null && block.localizedName != null
+                if (block != null && block.canBeBuilt() && block.localizedName != null
                         && block.localizedName.toLowerCase().contains(q)) {
                     return true;
                 }

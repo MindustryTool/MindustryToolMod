@@ -18,14 +18,23 @@ import arc.util.Tmp;
 import java.util.BitSet;
 import mindustry.Vars;
 import mindustry.game.EventType.BlockBuildBeginEvent;
+import mindustry.game.EventType.BlockBuildEndEvent;
+import mindustry.game.EventType.ConfigEvent;
 import mindustry.game.EventType.Trigger;
 import mindustry.game.EventType.WorldLoadEndEvent;
+import mindustry.game.Team;
 import mindustry.gen.Player;
 import mindustry.graphics.Layer;
 import mindustry.input.DesktopInput;
 import mindustry.input.InputHandler;
+import mindustry.logic.LAssembler;
+import mindustry.logic.LStatement;
+import mindustry.logic.LStatements.UnitControlStatement;
+import mindustry.logic.LUnitControl;
 import mindustry.world.Block;
+import mindustry.world.Tile;
 import mindustry.world.blocks.ConstructBlock.ConstructBuild;
+import mindustry.world.blocks.logic.LogicBlock.LogicBuild;
 import mindustry.world.blocks.power.PowerGenerator;
 import mindustry.world.blocks.storage.CoreBlock.CoreBuild;
 import mindustry.world.meta.BlockFlag;
@@ -33,7 +42,8 @@ import mindustrytool.components.FileIcon;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
-import mindustrytool.input.ModMobileInput;
+import mindustry.input.MobileInput;
+import mindustrytool.input.ModInputManager;
 import solim.config.ConfigGroup;
 import solim.config.ConfigValue;
 import solim.overlay.SolimDialog;
@@ -51,6 +61,7 @@ public class GriefAlertFeature extends Feature {
     public final ConfigGroup config;
     public final ConfigValue<Float> radiusConfig;
     public final ConfigValue<Float> durationConfig;
+    public final ConfigValue<Boolean> unitBuildAlertConfig;
 
     private final Signal<GriefAlertInfo> activeAlert = Signal.of(null);
     private final Color highlightColor = new Color();
@@ -78,6 +89,7 @@ public class GriefAlertFeature extends Feature {
         config = configGroup();
         radiusConfig = config.floatValue("radius", DEFAULT_RADIUS);
         durationConfig = config.floatValue("duration", DEFAULT_DURATION);
+        unitBuildAlertConfig = config.boolValue("unitBuildAlert", true);
 
         bindAction("griefalertjump", KeyCode.unset, () -> {
             GriefAlertInfo info = activeAlert();
@@ -88,6 +100,8 @@ public class GriefAlertFeature extends Feature {
         bindDialog("griefalertsettings", KeyCode.unset, getSettingDialog(), false);
 
         Events.on(BlockBuildBeginEvent.class, this::onBuildBegin);
+        Events.on(BlockBuildEndEvent.class, this::onBuildEnd);
+        Events.on(ConfigEvent.class, this::onConfig);
         Events.on(WorldLoadEndEvent.class, event -> clearTransientState());
         Events.run(Trigger.update, () -> tick(Time.millis()));
         Events.run(Trigger.draw, this::drawHighlight);
@@ -272,8 +286,8 @@ public class GriefAlertFeature extends Feature {
         if (input instanceof DesktopInput) {
             ((DesktopInput) input).panning = true;
         }
-        if (input instanceof ModMobileInput) {
-            ((ModMobileInput) input).cancelPanDelay();
+        if (input instanceof MobileInput) {
+            ModInputManager.cancelPanDelay();
         }
     }
 
@@ -281,6 +295,76 @@ public class GriefAlertFeature extends Feature {
         highlightWorldX = alert.worldX;
         highlightWorldY = alert.worldY;
         highlightExpireMillis = Time.millis() + HIGHLIGHT_DURATION_MILLIS;
+    }
+
+    private boolean isUnitBuildAlertEnabled() {
+        Boolean enabled = unitBuildAlertConfig.get();
+        return enabled != null ? enabled : true;
+    }
+
+    private void onBuildEnd(BlockBuildEndEvent event) {
+        if (!isEnabled()) {
+            return;
+        }
+        if (!isUnitBuildAlertEnabled() || event.breaking || event.tile == null
+                || !(event.tile.build instanceof LogicBuild)) {
+            return;
+        }
+
+        Player builder = event.unit != null ? event.unit.getPlayer() : null;
+        checkLogicBuild((LogicBuild) event.tile.build, builder, event.team);
+    }
+
+    private void onConfig(ConfigEvent event) {
+        if (!isEnabled()) {
+            return;
+        }
+        if (!isUnitBuildAlertEnabled() || !(event.tile instanceof LogicBuild)
+                || !(event.value instanceof byte[])) {
+            return;
+        }
+
+        checkLogicBuild((LogicBuild) event.tile, event.player, event.tile.team);
+    }
+
+    private void checkLogicBuild(LogicBuild logic, @Nullable Player actor, @Nullable Team team) {
+        if (actor == null || Vars.player == null || actor == Vars.player) {
+            return;
+        }
+
+        Team localTeam = Vars.player.team();
+        if (localTeam == null || actor.team() != localTeam || team != localTeam) {
+            return;
+        }
+
+        Tile tile = logic.tile;
+        if (tile == null || isPrivilegedProcessor(logic) || !containsUnitBuild(logic.code)) {
+            return;
+        }
+
+        String blockName = logic.block != null ? logic.block.localizedName : "";
+        raiseAlert(GriefAlertInfo.unitBuild(actor.name, blockName, tile.x, tile.y, tile.worldx(), tile.worldy()));
+    }
+
+    private static boolean isPrivilegedProcessor(LogicBuild logic) {
+        return (logic.block != null && logic.block.privileged)
+                || (logic.executor != null && logic.executor.privileged);
+    }
+
+    static boolean containsUnitBuild(@Nullable String code) {
+        if (code == null || code.isEmpty() || !code.contains("ucontrol") || !code.contains("build")) {
+            return false;
+        }
+
+        Seq<LStatement> statements = LAssembler.read(code, false);
+        for (int i = 0; i < statements.size; i++) {
+            LStatement statement = statements.get(i);
+            if (statement instanceof UnitControlStatement
+                    && ((UnitControlStatement) statement).type == LUnitControl.build) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void onBuildBegin(BlockBuildBeginEvent event) {

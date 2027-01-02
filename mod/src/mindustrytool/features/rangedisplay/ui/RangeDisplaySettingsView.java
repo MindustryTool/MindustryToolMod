@@ -99,6 +99,9 @@ public class RangeDisplaySettingsView extends Component {
                     switchToggle(Core.bundle.get("feature.range-display.settings.hover-only"),
                             feature.hoverOnlyConfig.signal()).props(growX());
 
+                    switchToggle(Core.bundle.get("feature.range-display.settings.click-to-toggle"),
+                            feature.clickToToggleConfig.signal()).props(growX());
+
                     switchToggle(Core.bundle.get("feature.range-display.settings.dashed"),
                             feature.dashedConfig.signal()).props(growX());
                 });
@@ -291,7 +294,7 @@ public class RangeDisplaySettingsView extends Component {
                 });
             }
             for (Block block : Vars.content.blocks()) {
-                if (block != null) {
+                if (block != null && block.canBeBuilt()) {
                     boolean matches = isTurret ? feature.isTurretBlock(block) : feature.isSupportBlock(block);
                     if (matches && activeBlocks.contains(block)) {
                         result.add(block);
@@ -302,7 +305,7 @@ public class RangeDisplaySettingsView extends Component {
         }
 
         for (Block block : Vars.content.blocks()) {
-            if (block != null) {
+            if (block != null && block.canBeBuilt()) {
                 boolean matches = isTurret ? feature.isTurretBlock(block) : feature.isSupportBlock(block);
                 if (matches) {
                     result.add(block);

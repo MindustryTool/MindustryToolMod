@@ -84,26 +84,28 @@ public class FeatureCard extends Component {
 
                         spacer();
 
-                        button(() -> toggleFavorite(id))
-                                .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(favoriteTooltip))
-                                .children(() -> icon(Icon.star != null ? Icon.star : new TextureRegionDrawable())
-                                        .props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7)), color(starColor)));
+                        row().props(center(), gap(unit(1))).children(() -> {
+                            button(() -> toggleFavorite(id))
+                                    .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(favoriteTooltip))
+                                    .children(() -> icon(Icon.star != null ? Icon.star : new TextureRegionDrawable())
+                                            .props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7)), color(starColor)));
 
-                        if (mainDialog != null) {
-                            button(() -> showDialog(mainDialog))
-                                    .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(Core.bundle.get("feature.button.open-dialog")))
-                                    .children(() -> icon(FileIcon.of("external-link.png")).props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
-                        }
+                            if (mainDialog != null) {
+                                button(() -> showDialog(mainDialog))
+                                        .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(Core.bundle.get("feature.button.open-dialog")))
+                                        .children(() -> icon(FileIcon.of("external-link.png")).props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
+                            }
 
-                        if (settingDialog != null) {
-                            button(() -> showDialog(settingDialog))
-                                    .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(Core.bundle.get("feature.button.settings")))
-                                    .children(() -> icon(Icon.settings).props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
-                        }
+                            if (settingDialog != null) {
+                                button(() -> showDialog(settingDialog))
+                                        .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(Core.bundle.get("feature.button.settings")))
+                                        .children(() -> icon(Icon.settings).props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
+                            }
 
-                        button(() -> new FeatureHelpDialog(feature).show())
-                                .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(Core.bundle.get("feature.button.help")))
-                                .children(() -> icon(FileIcon.of("info.png")).props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
+                            button(() -> new FeatureHelpDialog(feature).show())
+                                    .props(style(WebStyles.ghost()), size(unit(11)), prefWidth(unit(11)), prefHeight(unit(11)), cardTooltip(Core.bundle.get("feature.button.help")))
+                                    .children(() -> icon(FileIcon.of("info.png")).props(size(unit(7)), prefWidth(unit(7)), prefHeight(unit(7))));
+                        });
                     });
 
                     text(feature.getDescription()).props(color(Color.lightGray), fontScale(0.9f), textWrap(true), left());
@@ -116,14 +118,16 @@ public class FeatureCard extends Component {
                         spacer();
 
                         if (!inDevelopment) {
-                            button(() -> FeatureManager.moveLeft(feature))
-                                    .props(style(WebStyles.ghost()), size(unit(9)), prefWidth(unit(9)), prefHeight(unit(9)), enabled(canMoveLeft), cardTooltip(Core.bundle.get("feature.button.move-left")))
-                                    .children(() -> icon(FileIcon.of("chevron-left.png", Icon.left)).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6))));
+                            row().props(center(), gap(unit(1))).children(() -> {
+                                button(() -> FeatureManager.moveLeft(feature))
+                                        .props(style(WebStyles.ghost()), size(unit(9)), prefWidth(unit(9)), prefHeight(unit(9)), enabled(canMoveLeft), cardTooltip(Core.bundle.get("feature.button.move-left")))
+                                        .children(() -> icon(FileIcon.of("chevron-left.png", Icon.left)).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6))));
 
-                            button(() -> FeatureManager.moveRight(feature))
-                                    .props(style(WebStyles.ghost()), size(unit(9)), prefWidth(unit(9)), prefHeight(unit(9)), enabled(canMoveRight), cardTooltip(Core.bundle.get("feature.button.move-right")))
-                                    .children(
-                                            () -> icon(FileIcon.of("chevron-right.png", Icon.right)).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6))));
+                                button(() -> FeatureManager.moveRight(feature))
+                                        .props(style(WebStyles.ghost()), size(unit(9)), prefWidth(unit(9)), prefHeight(unit(9)), enabled(canMoveRight), cardTooltip(Core.bundle.get("feature.button.move-right")))
+                                        .children(
+                                                () -> icon(FileIcon.of("chevron-right.png", Icon.right)).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6))));
+                            });
                         }
                     });
 

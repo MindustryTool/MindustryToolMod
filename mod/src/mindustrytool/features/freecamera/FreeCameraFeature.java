@@ -9,11 +9,12 @@ import mindustry.Vars;
 import mindustry.game.EventType.ClientLoadEvent;
 import mindustry.gen.Unit;
 import mindustry.input.DesktopInput;
+import mindustry.input.MobileInput;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureManager;
 import mindustrytool.features.FeatureMetadata;
-import mindustrytool.input.ModMobileInput;
+import mindustrytool.input.ModInputManager;
 
 public class FreeCameraFeature extends Feature {
 
@@ -45,6 +46,7 @@ public class FreeCameraFeature extends Feature {
 
     @Override
     public void onDisable() {
+        ModInputManager.restoreDetachCamera();
         removeHud();
         snapToPlayer();
     }
@@ -109,13 +111,12 @@ public class FreeCameraFeature extends Feature {
             Core.camera.position.set(Vars.player.x, Vars.player.y);
         }
 
-        if (Vars.control != null) {
-            if (Vars.control.input instanceof ModMobileInput) {
-                ((ModMobileInput) Vars.control.input).cancelPanDelay();
-                ((ModMobileInput) Vars.control.input).spectating = null;
+        if (Vars.control != null && Vars.control.input != null) {
+            Vars.control.input.spectating = null;
+            if (Vars.control.input instanceof MobileInput) {
+                ModInputManager.cancelPanDelay();
             } else if (Vars.control.input instanceof DesktopInput) {
                 ((DesktopInput) Vars.control.input).panning = false;
-                ((DesktopInput) Vars.control.input).spectating = null;
             }
         }
     }

@@ -16,6 +16,7 @@ import mindustry.game.EventType.ClientChatEvent;
 import mindustry.game.EventType.ClientLoadEvent;
 import mindustry.game.EventType.Trigger;
 import mindustry.input.Binding;
+import mindustry.ui.fragments.ChatFragment;
 import mindustrytool.components.FileIcon;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureManager;
@@ -75,9 +76,23 @@ public class PrettyChatFeature extends Feature {
     }
 
     private void attachChatHook() {
-        if (Vars.ui == null || Vars.ui.chatfrag == null || chatHookAttached) {
+        if (Vars.ui == null || Vars.ui.chatfrag == null) {
             return;
         }
+
+        if (Vars.mobile && Core.scene != null && Vars.ui.chatfrag.parent != null
+                && !(Vars.ui.chatfrag instanceof MobileChatFragment)) {
+            ChatFragment replaced = MobileChatFragment.install(Vars.ui.chatfrag);
+            if (replaced != Vars.ui.chatfrag) {
+                Vars.ui.chatfrag = replaced;
+                chatHookAttached = false;
+            }
+        }
+
+        if (chatHookAttached) {
+            return;
+        }
+        
         try {
             TextField chatfield = Reflect.get(Vars.ui.chatfrag, "chatfield");
             if (chatfield != null) {

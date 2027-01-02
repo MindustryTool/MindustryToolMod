@@ -72,7 +72,7 @@ public class SelfBuildTask implements AutoplayTask {
 
         for (int i = 0; i < unit.plans.size; i++) {
             BuildPlan plan = unit.plans.get(i);
-            if (plan == null || RebuildTask.isRebuildPlan(plan)) {
+            if (plan == null || RebuildTask.isRebuildPlan(plan) || FollowAssistTask.isAssistedPlan(plan)) {
                 continue;
             }
             personalPlanCount++;
@@ -215,6 +215,7 @@ public class SelfBuildTask implements AutoplayTask {
             BuildPlan existing = unit.plans.get(i);
             if (existing != null && !RebuildTask.isRebuildPlan(existing)
                     && targets.contains(Point2.pack(existing.x, existing.y))) {
+                FollowAssistTask.untrackAssistedPlan(existing);
                 unit.plans.removeIndex(i);
             }
         }

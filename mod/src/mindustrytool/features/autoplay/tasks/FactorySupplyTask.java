@@ -137,7 +137,7 @@ public class FactorySupplyTask implements AutoplayTask {
             return result;
         }
         for (Block block : Vars.content.blocks()) {
-            if (isEligibleBlock(block)) {
+            if (block != null && block.canBeBuilt() && isEligibleBlock(block)) {
                 result.add(block);
             }
         }

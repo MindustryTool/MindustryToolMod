@@ -5,8 +5,8 @@ import arc.util.Log;
 import arc.util.Nullable;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import mindustrytool.features.agentapi.server.AgentApiJson;
 import solim.reactive.Readable;
@@ -213,7 +213,12 @@ public final class AgentRunner {
                 String replyText = response.content != null ? response.content.trim() : "";
                 List<AiChatMessage.ToolCall> toolCalls = response.toolCalls;
                 if (!replyText.isEmpty() || !toolCalls.isEmpty()) {
-                    store.addMessage(AiChatMessage.assistant(store.nextId(), replyText, toolCalls));
+                    store.addMessage(AiChatMessage.assistant(
+                            store.nextId(),
+                            replyText,
+                            toolCalls,
+                            response.providerProtocol,
+                            response.providerMetadataJson));
                     store.save();
                     syncFromStore();
                 }
@@ -314,16 +319,17 @@ public final class AgentRunner {
     private AiProxyClient.ProxyResponse callWithVisionFallback(ArrayNode toolSchemas)
             throws AiProxyClient.ProxyException {
         boolean includeImages = !visionDisabledForTurn;
-        ArrayNode requestMessages = buildRequestMessages(includeImages);
+        String systemPrompt = buildSystemPrompt();
+        String currentSummary = store.summary();
+        List<AiChatMessage> history = store.snapshot();
         try {
-            return proxy.complete(requestMessages, toolSchemas, MAIN_MAX_TOKENS, MAIN_TEMPERATURE,
-                    () -> cancelled, this::onRetry);
+            return proxy.complete(systemPrompt, currentSummary, history, includeImages, toolSchemas,
+                    MAIN_MAX_TOKENS, MAIN_TEMPERATURE, () -> cancelled, this::onRetry);
         } catch (AiProxyClient.ProxyException e) {
             if (includeImages && hasAttachedImages() && e.isVisionUnsupported()) {
                 visionDisabledForTurn = true;
-                ArrayNode fallbackMessages = buildRequestMessages(false);
-                return proxy.complete(fallbackMessages, toolSchemas, MAIN_MAX_TOKENS, MAIN_TEMPERATURE,
-                        () -> cancelled, this::onRetry);
+                return proxy.complete(systemPrompt, currentSummary, history, false, toolSchemas,
+                        MAIN_MAX_TOKENS, MAIN_TEMPERATURE, () -> cancelled, this::onRetry);
             }
             throw e;
         }
@@ -374,17 +380,13 @@ public final class AgentRunner {
             String snippet = msg.content.length() > 600 ? msg.content.substring(0, 600) + "..." : msg.content;
             transcript.append(snippet).append('\n');
         }
-        ArrayNode summaryRequest = AgentApiJson.nodes().arrayNode();
-        ObjectNode sys = summaryRequest.addObject();
-        sys.put("role", "system");
-        sys.put("content", "Summarize the prior Mindustry agent session concisely. Keep coordinates, block names, "
-                + "logic processor layouts, memory addresses, user goals, errors fixed, and next steps.");
-        ObjectNode user = summaryRequest.addObject();
-        user.put("role", "user");
-        user.put("content", transcript.toString());
+        String summarySystem = "Summarize the prior Mindustry agent session concisely. Keep coordinates, block names, "
+                + "logic processor layouts, memory addresses, user goals, errors fixed, and next steps.";
+        List<AiChatMessage> summaryHistory = Collections.singletonList(
+                AiChatMessage.user("summary", transcript.toString()));
         try {
-            AiProxyClient.ProxyResponse resp = proxy.complete(summaryRequest, null, SUMMARY_MAX_TOKENS,
-                    SUMMARY_TEMPERATURE, () -> cancelled, this::onRetry);
+            AiProxyClient.ProxyResponse resp = proxy.complete(summarySystem, "", summaryHistory, false, null,
+                    SUMMARY_MAX_TOKENS, SUMMARY_TEMPERATURE, () -> cancelled, this::onRetry);
             if (resp.content != null && !resp.content.trim().isEmpty()) {
                 store.applySummary(resp.content, cut);
                 syncFromStore();
@@ -451,76 +453,6 @@ public final class AgentRunner {
             }
         }
         return sb.toString();
-    }
-
-    private ArrayNode buildRequestMessages(boolean includeImages) {
-        ArrayNode arr = AgentApiJson.nodes().arrayNode();
-        ObjectNode sys = arr.addObject();
-        sys.put("role", "system");
-        sys.put("content", buildSystemPrompt());
-
-        String currentSummary = store.summary();
-        if (!currentSummary.isEmpty()) {
-            ObjectNode sum = arr.addObject();
-            sum.put("role", "system");
-            sum.put("content", "Session summary of earlier turns:\n" + currentSummary);
-        }
-
-        for (AiChatMessage msg : store.snapshot()) {
-            if ("error".equals(msg.role)) {
-                continue;
-            }
-            if ("user".equals(msg.role)) {
-                ObjectNode node = arr.addObject();
-                node.put("role", "user");
-                if (includeImages && msg.imageDataUrl != null) {
-                    ArrayNode parts = node.putArray("content");
-                    ObjectNode textPart = parts.addObject();
-                    textPart.put("type", "text");
-                    textPart.put("text", msg.content);
-                    ObjectNode imgPart = parts.addObject();
-                    imgPart.put("type", "image_url");
-                    imgPart.putObject("image_url").put("url", msg.imageDataUrl);
-                } else if (msg.imageMeta != null && msg.content.isEmpty()) {
-                    node.put("content", "[Image metadata: " + msg.imageMeta + "]");
-                } else if (msg.imageMeta != null && !includeImages) {
-                    node.put("content", msg.content + " [Image omitted: text-only fallback, metadata: "
-                            + msg.imageMeta + "]");
-                } else {
-                    node.put("content", msg.content);
-                }
-            } else if ("assistant".equals(msg.role)) {
-                ObjectNode node = arr.addObject();
-                node.put("role", "assistant");
-                if (!msg.content.isEmpty()) {
-                    node.put("content", msg.content);
-                } else if (!msg.toolCalls.isEmpty()) {
-                    node.putNull("content");
-                } else {
-                    node.put("content", "");
-                }
-                if (!msg.toolCalls.isEmpty()) {
-                    ArrayNode calls = node.putArray("tool_calls");
-                    for (AiChatMessage.ToolCall call : msg.toolCalls) {
-                        ObjectNode entry = calls.addObject();
-                        entry.put("id", call.id);
-                        entry.put("type", "function");
-                        ObjectNode fn = entry.putObject("function");
-                        fn.put("name", call.name);
-                        fn.put("arguments", call.argumentsJson);
-                    }
-                }
-            } else if ("tool".equals(msg.role)) {
-                ObjectNode node = arr.addObject();
-                node.put("role", "tool");
-                node.put("tool_call_id", msg.toolCallId != null ? msg.toolCallId : "");
-                if (msg.toolName != null) {
-                    node.put("name", msg.toolName);
-                }
-                node.put("content", msg.content);
-            }
-        }
-        return arr;
     }
 
     private AgentInProcessClient.ToolOutcome handleAskQuestion(String argumentsJson) {

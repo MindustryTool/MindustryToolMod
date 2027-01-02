@@ -6,8 +6,10 @@ import mindustrytool.features.agentapi.server.AgentApiRouter;
 public final class InstructionProvider {
 
     public static final String WORKFLOW =
-            "Call GET /routes first, inspect /state and /content, plan with /blocks/around or /source/search, "
-                    + "batch mutations with POST /batch, verify visually with GET /screenshot.";
+            "Call GET /routes first, navigate UI with GET /ui/screen + /ui/* (zero-token, animated virtual cursor), "
+                    + "inspect /state, /content, /networks/power, /blocks/status, and /events/recent, "
+                    + "edit live maps with /editor/*, manage blueprints with /schematics*, explain visually with "
+                    + "POST /overlay/draw, batch mutations with POST /batch, verify pixels with GET /screenshot.";
 
     private InstructionProvider() {
     }
@@ -34,11 +36,13 @@ public final class InstructionProvider {
         builder.append("1. Call `GET ").append(baseUrl).append("/routes` for the live route catalog and schemas.\n");
         builder.append("2. Inspect `GET /state`, `GET /content`, and `GET /blocks/around` before mutating.\n");
         builder.append("3. Use `POST /blocks/place`, `POST /links/create`, or `POST /batch` to build. Only if writing or debugging mlog, call `GET /logic/guide` first (`?instruction=<name>` for details, `?privileged=true` for world-processor ops) and use `POST /logic/write` with `strict: true`.\n");
-        builder.append("4. Use `POST /pause`, `POST /step`, and `GET /screenshot` to verify behavior and visuals.\n");
+        builder.append("4. Use `GET /ui/screen` (zero-token text/bounds, optional `includeWorld=true`) and `/ui/click`, `/ui/move`, `/ui/drag`, `/ui/scroll`, `/ui/type`, `/ui/key`, `/ui/back` to navigate UI with the virtual cursor.\n");
+        builder.append("5. Use `/editor/*` to edit live maps (with animated brush strokes and undo), `/schematics*` for blueprints, `/networks/power` and `/blocks/status` for diagnostics, `/events/recent` for event deltas, and `POST /overlay/draw` to explain plans visually.\n");
+        builder.append("6. Use `POST /pause`, `POST /step`, and `GET /screenshot` to verify behavior and visuals.\n");
         if (jsEnabled) {
-            builder.append("5. Use `GET /source/search` and `GET /source/file` for Mindustry source reference, or `POST /js` for direct inspection.\n\n");
+            builder.append("7. Use `GET /source/search` and `GET /source/file` for Mindustry source reference, or `POST /js` for direct inspection.\n\n");
         } else {
-            builder.append("5. Use `GET /source/search` and `GET /source/file` for Mindustry source reference (`POST /js` is disabled in settings).\n\n");
+            builder.append("7. Use `GET /source/search` and `GET /source/file` for Mindustry source reference (`POST /js` is disabled in settings).\n\n");
         }
         builder.append("## Quick example\n");
         builder.append("```sh\n");

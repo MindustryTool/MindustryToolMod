@@ -10,6 +10,7 @@ import java.util.Set;
 import mindustrytool.components.WebStyles;
 import mindustrytool.features.Feature;
 import mindustrytool.features.FeatureMetadata;
+import mindustrytool.features.settings.ModSettings;
 import solim.core.Component;
 import solim.reactive.Readable;
 import solim.reactive.Signal;
@@ -28,9 +29,10 @@ public class DisplayGroupPopupView extends Component {
             Seq<String> stored = feature.displayOrderConfig.signal().get();
             Set<String> hidden = feature.hiddenFeaturesConfig.signal().get();
             Set<String> shown = feature.shownFeaturesConfig.signal().get();
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
             Seq<String> normalized = DisplayGroupFeature.normalizeDisplayOrder(
                     feature.displayCandidates(), stored);
-            return feature.computeVisibleItems(normalized, hidden, shown);
+            return feature.computeVisibleItems(normalized, hidden, shown, noAi);
         });
 
         Readable<Integer> columns = Signal.computed(() -> {

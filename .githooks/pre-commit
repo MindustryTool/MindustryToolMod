@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+
+branch=$(git symbolic-ref --short -q HEAD || true)
+case "$branch" in
+    dev|main) ;;
+    *) exit 0 ;;
+esac
+
+extract_version() {
+    awk '
+        BEGIN {
+            sq = sprintf("%c", 39)
+        }
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            if (match(line, /^[ \t]*version:[ \t]*/)) {
+                rest = substr(line, RLENGTH + 1)
+                first_ch = substr(rest, 1, 1)
+                if (first_ch == "\"" || first_ch == sq) {
+                    rest = substr(rest, 2)
+                    end_q = index(rest, first_ch)
+                    print (end_q > 0 ? substr(rest, 1, end_q - 1) : rest)
+                } else {
+                    sub(/[ \t].*$/, "", rest)
+                    print rest
+                }
+                exit
+            }
+        }
+    '
+}
+
+staged_version=$(git show :mod.hjson 2>/dev/null | extract_version || true)
+if [ -z "$staged_version" ]; then
+    exit 0
+fi
+
+head_version=$(git show HEAD:mod.hjson 2>/dev/null | extract_version || true)
+if [ "$staged_version" != "$head_version" ]; then
+    exit 0
+fi
+
+if ! git diff --quiet -- mod.hjson; then
+    echo "pre-commit: mod.hjson has unstaged changes; stage or stash them before committing." >&2
+    exit 1
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+"$repo_root/scripts/bump-version.sh"
+git add -- "$repo_root/mod.hjson"

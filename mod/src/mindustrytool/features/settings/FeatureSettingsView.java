@@ -39,7 +39,9 @@ public final class FeatureSettingsView extends Component {
         Computed<Seq<Feature>> filteredFeatures = Signal.computed(() -> {
             String q = filter.get();
             String query = q != null ? q.trim().toLowerCase() : "";
-            return FeatureManager.features().get().select(f -> matchesFilter(f, query));
+            boolean noAi = Boolean.TRUE.equals(ModSettings.noAi.signal().get());
+            return FeatureManager.features().get()
+                    .select(f -> !FeatureManager.isHidden(f, noAi) && matchesFilter(f, query));
         });
 
         Computed<Seq<Feature>> favoritedFeatures = Signal.computed(() -> {
@@ -177,10 +179,12 @@ public final class FeatureSettingsView extends Component {
                     });
 
             wrap().props(growX(), top(), left(), gap(unit(2))).children(() -> {
-                button(FeatureManager::reenable).props(style(WebStyles.secondary()), height(unit(11)), prefHeight(unit(11)), tooltip(Core.bundle.get("feature.button.re-enable.tooltip")), gap(unit(2))).children(() -> {
-                            icon(Icon.refresh).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)));
-                            text(Core.bundle.get("feature.button.re-enable"));
-                        });
+                when(FeatureManager.hasDisabledFeaturesBackup()).thenDo(() -> {
+                    button(FeatureManager::reenable).props(style(WebStyles.secondary()), height(unit(11)), prefHeight(unit(11)), tooltip(Core.bundle.get("feature.button.re-enable.tooltip")), gap(unit(2))).children(() -> {
+                                icon(Icon.refresh).props(size(unit(6)), prefWidth(unit(6)), prefHeight(unit(6)));
+                                text(Core.bundle.get("feature.button.re-enable"));
+                            });
+                });
 
                 button(() -> Core.app.openURI(Config.PROJECT_SUGGESTION_URL))
                         .props(style(WebStyles.secondary()), height(unit(11)), prefHeight(unit(11)), tooltip(Core.bundle.get("feature.button.create-suggestion.tooltip")), gap(unit(2)))
